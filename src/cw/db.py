@@ -704,6 +704,12 @@ class CwDatabase:
             - iterm_id: str (iTerm tab ID for mapping)
             - panes: list of pane dicts with fields matching Pane dataclass
         """
+        if not tabs_data:
+            # NEVER delete existing tabs when incoming data is empty —
+            # this protects saved state from being wiped by a stale sync
+            # (e.g. iTerm restart, reconciliation with empty window).
+            return
+
         now = _now()
         with self.transaction() as cursor:
             # Remove old tabs (panes cascade-deleted)

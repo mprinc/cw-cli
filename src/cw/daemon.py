@@ -504,6 +504,7 @@ def _get_handler(command: str):
         "pane_history_info": _cmd_pane_history_info,
         "windows_live": _cmd_windows_live,
         "move_tab": _cmd_move_tab,
+        "health": _cmd_health,
         "_complete_iterm_titles": _cmd_complete_iterm_titles,
     }
     return handlers.get(command)
@@ -1242,6 +1243,216 @@ async def _cmd_rename(args: dict, app: iterm2.App, database: CwDatabase) -> dict
         logger.info("Renamed context '%s' → '%s'", context_name, new_name)
 
     return {"ok": True}
+
+
+async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
+    """
+    Diagnostic health check: pairing, DB integrity, snapshot health.
+
+    With args["fix"]=True, attempts auto-repair.
+
+    @param args: {"fix": bool}
+    """
+    try:
+        from cw.reconciler import _fallback_match_window, _set_window_cw_vars_reconcile
+
+        do_fix = args.get("fix", False)
+        issues: list[dict] = []
+        repairs: list[str] = []
+
+        # Gather live iTerm state
+        live_iterm_ids: set[str] = set()
+        iterm_windows_list = list(app.terminal_windows)
+        for w in iterm_windows_list:
+            live_iterm_ids.add(w.window_id)
+
+        # ─── A) Check iTerm windows ──────────────────────────────
+        unpaired_count = 0
+        for iterm_window in iterm_windows_list:
+            cw_id = database.get_cw_id_for_iterm(iterm_window.window_id)
+            if cw_id:
+                continue  # already paired
+
+            # Unpaired window — determine priority
+            try:
+                title = await iterm_window.async_get_variable("titleOverride") or ""
+            except Exception:
+                title = ""
+
+            if title and " / " in title:
+                severity = "HIGH"
+                msg = f"Unpaired iTerm window with CW-style title: \"{title}\""
+            elif title:
+                severity = "MEDIUM"
+                msg = f"Unpaired iTerm window: \"{title}\""
+            else:
+                severity = "LOW"
+                msg = f"Unpaired iTerm window (no title): {iterm_window.window_id}"
+
+            unpaired_count += 1
+
+            # Try auto-pairing
+            if do_fix:
+                match = await _fallback_match_window(iterm_window, database, app)
+                if match:
+                    cw_window_id, cw_context_id = match
+                    database.set_mapping(cw_window_id, iterm_window.window_id, "window")
+                    database.update_window_state(cw_window_id, is_open=True)
+                    cw_win = database.get_window_by_id(cw_window_id)
+                    ctx = database.get_context_by_id(cw_context_id)
+                    if cw_win and ctx:
+                        try:
+                            await _set_window_cw_vars_reconcile(
+                                iterm_window, cw_context_id, cw_window_id,
+                                ctx.name, cw_win.name,
+                            )
+                        except Exception:
+                            pass
+                    repairs.append(f"Paired \"{title or iterm_window.window_id}\" -> {ctx.name}/{cw_win.name}" if cw_win and ctx else f"Paired {iterm_window.window_id}")
+                    continue  # don't report as issue since fixed
+
+            issues.append({"severity": severity, "message": msg})
+
+        # ─── B) Check DB contexts/windows ────────────────────────
+        all_contexts = database.list_contexts()
+        db_window_count = 0
+        for context in all_contexts:
+            member_windows = [w for w in context.windows if w.is_member]
+            if not member_windows:
+                issues.append({
+                    "severity": "WARNING",
+                    "message": f"Context \"{context.name}\" has 0 member windows",
+                })
+
+            for window in member_windows:
+                db_window_count += 1
+
+                # Windows with 0 tabs
+                if not window.tabs:
+                    issues.append({
+                        "severity": "ERROR",
+                        "message": f"Window \"{window.name}\" in \"{context.name}\" has 0 tabs",
+                    })
+                else:
+                    # Check for tabs with 0 panes
+                    for tab in window.tabs:
+                        if not tab.panes:
+                            issues.append({
+                                "severity": "ERROR",
+                                "message": f"Tab \"{tab.title or tab.tab_order}\" in \"{window.name}/{context.name}\" has 0 panes",
+                            })
+
+                # Stale: DB says open but no iTerm window found
+                if window.is_open:
+                    iterm_id = database.get_iterm_id_for_cw(window.id)
+                    actually_open = iterm_id in live_iterm_ids if iterm_id else False
+                    if not actually_open:
+                        issues.append({
+                            "severity": "WARNING",
+                            "message": f"STALE: \"{window.name}\" in \"{context.name}\" marked open but no iTerm window found",
+                        })
+                        if do_fix:
+                            database.update_window_state(window.id, is_open=False)
+                            if iterm_id:
+                                database.deactivate_mappings_for_cw_id(window.id)
+                            repairs.append(f"Marked \"{window.name}\" as closed")
+
+                # Inconsistent: DB says closed but has active mapping
+                if not window.is_open:
+                    iterm_id = database.get_iterm_id_for_cw(window.id)
+                    if iterm_id:
+                        actually_open = iterm_id in live_iterm_ids
+                        if actually_open:
+                            issues.append({
+                                "severity": "WARNING",
+                                "message": f"INCONSISTENT: \"{window.name}\" in \"{context.name}\" marked closed but found in iTerm",
+                            })
+                            if do_fix:
+                                database.update_window_state(window.id, is_open=True)
+                                repairs.append(f"Marked \"{window.name}\" as open")
+                        else:
+                            issues.append({
+                                "severity": "INFO",
+                                "message": f"STALE MAPPING: \"{window.name}\" in \"{context.name}\" closed with orphaned mapping",
+                            })
+                            if do_fix:
+                                database.deactivate_mappings_for_cw_id(window.id)
+                                repairs.append(f"Cleaned stale mapping for \"{window.name}\"")
+
+        # ─── C) Snapshot health — restore 0-tab windows ─────────
+        import uuid as _uuid
+        for context in all_contexts:
+            for window in context.windows:
+                if not window.is_member or window.tabs:
+                    continue
+                # Search ALL snapshots for this window's tab data (by name)
+                rows = database.conn.execute(
+                    "SELECT snapshot_json FROM state_log WHERE context_id = ? ORDER BY created_at DESC",
+                    (context.id,),
+                ).fetchall()
+                snap_tabs = None
+                for row in rows:
+                    try:
+                        snap = json.loads(row["snapshot_json"])
+                        for sw in snap.get("windows", []):
+                            if sw.get("name") == window.name and sw.get("tabs"):
+                                snap_tabs = sw["tabs"]
+                                break
+                    except Exception:
+                        continue
+                    if snap_tabs:
+                        break
+                if snap_tabs:
+                    if do_fix:
+                        now = datetime.now(timezone.utc).isoformat()
+                        # Use NEW UUIDs for tabs (old IDs may conflict with live windows).
+                        # Keep original pane UUIDs (they link to history files).
+                        with database.transaction() as cursor:
+                            # First delete any existing tabs for this window
+                            cursor.execute("DELETE FROM tabs WHERE window_id = ?", (window.id,))
+                            for t in snap_tabs:
+                                tab_id = str(_uuid.uuid4())
+                                cursor.execute(
+                                    "INSERT INTO tabs (id, window_id, title, tab_order, is_selected, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                                    (tab_id, window.id, t.get("title", ""), t.get("tab_order", 0), int(t.get("is_selected", False)), now),
+                                )
+                                for p in t.get("panes", []):
+                                    pane_id = p.get("id", str(_uuid.uuid4()))
+                                    cursor.execute("DELETE FROM panes WHERE id = ?", (pane_id,))
+                                    cursor.execute(
+                                        "INSERT INTO panes (id, tab_id, parent_pane_id, split_direction, profile, font, title, cwd, hostname, username, relative_size, is_active, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                        (pane_id, tab_id, p.get("parent_pane_id"), p.get("split_direction"), p.get("profile", ""), p.get("font", ""), p.get("title", ""), p.get("cwd", ""), p.get("hostname", ""), p.get("username", ""), p.get("relative_size"), int(p.get("is_active", False)), now),
+                                    )
+                        pane_count = sum(len(t.get("panes", [])) for t in snap_tabs)
+                        repairs.append(f"Restored \"{window.name}\" in \"{context.name}\": {len(snap_tabs)} tabs, {pane_count} panes from snapshot")
+                    else:
+                        issues.append({
+                            "severity": "WARNING",
+                            "message": f"Window \"{window.name}\" in \"{context.name}\" has 0 tabs but snapshot has data — fixable with --fix",
+                        })
+                else:
+                    issues.append({
+                        "severity": "ERROR",
+                        "message": f"Window \"{window.name}\" in \"{context.name}\" has 0 tabs — NO snapshot data available",
+                    })
+
+        return {
+            "ok": True,
+            "data": {
+                "issues": issues,
+                "repairs": repairs,
+                "summary": {
+                    "total_issues": len(issues),
+                    "fixed": len(repairs),
+                    "iterm_windows": len(iterm_windows_list),
+                    "db_contexts": len(all_contexts),
+                    "db_windows": db_window_count,
+                },
+            },
+        }
+    except Exception as exc:
+        logger.exception("Health check failed")
+        return {"ok": False, "error": f"Health check failed: {exc}"}
 
 
 async def _cmd_complete_iterm_titles(args: dict, app: iterm2.App, database: CwDatabase) -> dict:

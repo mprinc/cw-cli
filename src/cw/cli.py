@@ -16,6 +16,7 @@ Usage:
     cw focus <ctx>[/<window>]       Jump to a Context window
     cw focus -                      Jump back to previous Context
     cw backup                       Backup database to timestamped folder
+    cw health [--fix]               Diagnostic check and auto-repair
     cw completion <shell>           Output shell completion script
 
 Communication:
@@ -1266,6 +1267,76 @@ def cmd_completion(shell: str):
     """
     from cw.completion import generate_completion
     click.echo(generate_completion(shell))
+
+
+# ─── cw health ─────────────────────────────────────────────────────
+
+@main.command("health")
+@click.option("--fix", is_flag=True, help="Attempt auto-repair (re-pair windows, restore from snapshots).")
+def cmd_health(fix: bool):
+    """
+    Diagnostic check of CW state: pairing, DB integrity, snapshots.
+
+    Without --fix, reports only. With --fix, attempts auto-repair.
+
+    \b
+    Checks:
+      A) iTerm windows — paired? title-based priority?
+      B) DB integrity — empty windows, stale flags, inconsistencies
+      C) Snapshot health — windows with 0 tabs but snapshots available
+    """
+    response = _daemon_required("health", {"fix": fix})
+    if not response.get("ok"):
+        click.echo(f"Error: {response.get('error')}", err=True)
+        sys.exit(1)
+
+    data = response["data"]
+    issues = data.get("issues", [])
+    repairs = data.get("repairs", [])
+    summary = data.get("summary", {})
+
+    # Print summary header
+    total = summary.get("total_issues", 0)
+    fixed = summary.get("fixed", 0)
+    if total == 0:
+        click.echo(click.style("✓ All healthy", fg="green", bold=True))
+        click.echo(f"  {summary.get('iterm_windows', 0)} iTerm window(s), "
+                    f"{summary.get('db_contexts', 0)} context(s), "
+                    f"{summary.get('db_windows', 0)} window(s)")
+        return
+
+    click.echo(click.style(f"Found {total} issue(s)", fg="yellow", bold=True))
+    if fix and fixed:
+        click.echo(click.style(f"  Fixed {fixed} issue(s)", fg="green"))
+    click.echo()
+
+    # Group by severity
+    for severity in ("ERROR", "WARNING", "HIGH", "MEDIUM", "LOW", "INFO"):
+        severity_issues = [i for i in issues if i.get("severity") == severity]
+        if not severity_issues:
+            continue
+
+        if severity == "ERROR":
+            icon = click.style("✗", fg="red", bold=True)
+        elif severity in ("WARNING", "HIGH"):
+            icon = click.style("⚠", fg="yellow", bold=True)
+        else:
+            icon = click.style("·", fg="blue")
+
+        for issue in severity_issues:
+            msg = issue.get("message", "")
+            click.echo(f"  {icon} [{severity}] {msg}")
+
+    # Print repairs if any
+    if repairs:
+        click.echo()
+        click.echo(click.style("Repairs:", bold=True))
+        for repair in repairs:
+            click.echo(f"  ✓ {repair}")
+
+    if not fix and total > 0:
+        click.echo()
+        click.echo("Run `cw health --fix` to attempt auto-repair.")
 
 
 # ─── Helpers ───────────────────────────────────────────────────────

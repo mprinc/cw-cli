@@ -229,7 +229,32 @@ async def reconcile(
                 else:
                     result.untracked_windows += 1
             else:
-                result.untracked_windows += 1
+                # Fallback: try to match by title, geometry, tabs, CWD
+                match = await _fallback_match_window(iterm_window, database, app)
+                if match:
+                    cw_window_id, cw_context_id = match
+                    window_state = await read_iterm_window_state(iterm_window)
+                    window_state["cw_context_id"] = cw_context_id
+                    window_state["cw_window_id"] = cw_window_id
+                    iterm_windows_with_cw[iterm_window.window_id] = window_state
+                    # Re-establish mapping and user vars
+                    database.set_mapping(cw_window_id, iterm_window.window_id, "window")
+                    try:
+                        cw_win = database.get_window_by_id(cw_window_id)
+                        ctx = database.get_context_by_id(cw_context_id)
+                        if cw_win and ctx:
+                            await _set_window_cw_vars_reconcile(
+                                iterm_window, cw_context_id, cw_window_id,
+                                ctx.name, cw_win.name,
+                            )
+                    except Exception:
+                        logger.exception("Failed to re-set CW vars after fallback match")
+                    logger.info(
+                        "Fallback matched iTerm window %s to CW window %s",
+                        iterm_window.window_id, cw_window_id,
+                    )
+                else:
+                    result.untracked_windows += 1
 
     # Update CW windows that are live in iTerm
     affected_context_ids: set[str] = set()
@@ -272,6 +297,8 @@ async def reconcile(
             # Window is gone from iTerm — mark as closed
             cw_window = database.get_window_by_id(mapping.cw_id)
             if cw_window and cw_window.is_open:
+                # Save snapshot BEFORE marking closed (preserves tab/pane data)
+                database.save_snapshot(cw_window.context_id, "before_reconcile_close")
                 database.update_window_state(mapping.cw_id, is_open=False)
                 database.deactivate_mappings_for_cw_id(mapping.cw_id)
                 result.windows_marked_closed += 1
@@ -370,6 +397,164 @@ async def get_live_status(
         "contexts": context_reports,
         "discrepancies": discrepancies,
     }
+
+
+async def _fallback_match_window(
+    iterm_window: iterm2.Window,
+    database: CwDatabase,
+    app: iterm2.App | None = None,
+) -> tuple[str, str] | None:
+    """
+    Try to match an untracked iTerm window to a CW DB window using heuristics.
+
+    Matching levels (in priority order):
+    1. Window title — CW sets "Context / Window" format; parse and match.
+    2. Window geometry — compare (x, y, w, h) with DB, fuzzy +/-20px.
+    3. Tab structure — number of tabs + tab titles.
+    4. CWD of first pane — match against DB.
+
+    Only considers DB windows that are marked is_member=True and have no
+    active iTerm mapping (i.e. orphaned after restart).
+
+    @param iterm_window: Untracked iTerm window to identify.
+    @param database: CW database instance.
+    @returns: (cw_window_id, context_id) if matched, else None.
+    """
+    # Gather candidate DB windows: member windows not matched to a LIVE iTerm window
+    live_iterm_ids = {w.window_id for w in app.terminal_windows} if app else set()
+    candidates: list[tuple] = []  # (window, context)
+    for context in database.list_contexts():
+        for window in context.windows:
+            if not window.is_member:
+                continue
+            # Skip only if mapping points to a LIVE iTerm window
+            existing_iterm_id = database.get_iterm_id_for_cw(window.id)
+            if existing_iterm_id and existing_iterm_id in live_iterm_ids:
+                continue
+            candidates.append((window, context))
+
+    if not candidates:
+        return None
+
+    # Read iTerm window state for comparison
+    iterm_state = await read_iterm_window_state(iterm_window)
+
+    # Get iTerm window title
+    iterm_title = ""
+    try:
+        iterm_title = await iterm_window.async_get_variable("titleOverride") or ""
+    except Exception:
+        pass
+
+    # Level 1: Window title matching ("Context / Window" format)
+    if iterm_title and " / " in iterm_title:
+        parts = iterm_title.split(" / ", 1)
+        title_ctx_name = parts[0].strip()
+        title_win_name = parts[1].strip()
+        for window, context in candidates:
+            if context.name == title_ctx_name and window.name == title_win_name:
+                logger.info("Fallback L1 (title): '%s' matched", iterm_title)
+                return window.id, context.id
+
+    # Level 2: Geometry matching (fuzzy +/-20px)
+    GEOM_TOLERANCE = 20.0
+    ix, iy = iterm_state.get("frame_x"), iterm_state.get("frame_y")
+    iw, ih = iterm_state.get("frame_width"), iterm_state.get("frame_height")
+    if ix is not None and iw is not None:
+        for window, context in candidates:
+            if window.frame_x is None or window.frame_width is None:
+                continue
+            if (abs((window.frame_x or 0) - (ix or 0)) <= GEOM_TOLERANCE
+                    and abs((window.frame_y or 0) - (iy or 0)) <= GEOM_TOLERANCE
+                    and abs((window.frame_width or 0) - (iw or 0)) <= GEOM_TOLERANCE
+                    and abs((window.frame_height or 0) - (ih or 0)) <= GEOM_TOLERANCE):
+                logger.info(
+                    "Fallback L2 (geometry): matched CW window '%s' in '%s'",
+                    window.name, context.name,
+                )
+                return window.id, context.id
+
+    # Level 3: Tab structure (count + titles)
+    iterm_tab_count = len(iterm_state.get("tabs", []))
+    iterm_tab_titles = [t.get("title", "") for t in iterm_state.get("tabs", [])]
+    best_tab_match = None
+    best_tab_score = 0
+    for window, context in candidates:
+        if len(window.tabs) != iterm_tab_count or iterm_tab_count == 0:
+            continue
+        db_tab_titles = [t.title for t in window.tabs]
+        matching_titles = sum(
+            1 for a, b in zip(iterm_tab_titles, db_tab_titles)
+            if a and b and a == b
+        )
+        score = matching_titles / iterm_tab_count if iterm_tab_count else 0
+        if score > best_tab_score and score >= 0.5:
+            best_tab_score = score
+            best_tab_match = (window, context)
+    if best_tab_match:
+        window, context = best_tab_match
+        logger.info(
+            "Fallback L3 (tabs): matched CW window '%s' in '%s' (score=%.1f)",
+            window.name, context.name, best_tab_score,
+        )
+        return window.id, context.id
+
+    # Level 4: CWD of first pane
+    iterm_tabs = iterm_state.get("tabs", [])
+    first_cwd = ""
+    if iterm_tabs:
+        panes = iterm_tabs[0].get("panes", [])
+        if panes:
+            first_cwd = panes[0].get("cwd", "")
+    if first_cwd:
+        for window, context in candidates:
+            if not window.tabs:
+                continue
+            first_tab = window.tabs[0]
+            if not first_tab.panes:
+                continue
+            db_cwd = first_tab.panes[0].cwd
+            if db_cwd and db_cwd == first_cwd:
+                logger.info(
+                    "Fallback L4 (CWD): matched CW window '%s' in '%s' via cwd='%s'",
+                    window.name, context.name, first_cwd,
+                )
+                return window.id, context.id
+
+    return None
+
+
+async def _set_window_cw_vars_reconcile(
+    iterm_window: iterm2.Window,
+    context_id: str,
+    window_id: str,
+    context_name: str,
+    window_name: str,
+) -> None:
+    """
+    Re-set CW user variables on all sessions after fallback reconciliation.
+
+    Same as daemon's _set_window_cw_vars but lives in reconciler to avoid
+    circular imports.
+
+    @param iterm_window: The iTerm2 Window to tag.
+    @param context_id: CW Context UUID.
+    @param window_id: CW Window UUID.
+    @param context_name: Human-readable Context name.
+    @param window_name: Human-readable Window name.
+    """
+    for tab in iterm_window.tabs:
+        for session in tab.sessions:
+            try:
+                await session.async_set_variable(ITERM_VAR_CONTEXT_ID, context_id)
+                await session.async_set_variable(ITERM_VAR_WINDOW_ID, window_id)
+                await session.async_set_variable("user.cw_context_name", context_name)
+                await session.async_set_variable("user.cw_window_name", window_name)
+                badge = f"{context_name} / {window_name}" if window_name else context_name
+                profile = await session.async_get_profile()
+                await profile.async_set_badge_text(badge)
+            except Exception:
+                logger.exception("Failed to set CW vars on session %s", session.session_id)
 
 
 async def _get_window_cw_var(
