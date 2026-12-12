@@ -233,9 +233,18 @@ async def reconcile(
                 match = await _fallback_match_window(iterm_window, database, app)
                 if match:
                     cw_window_id, cw_context_id = match
+                    # Save per-pane fonts from DB BEFORE sync overwrites them
+                    cw_win_pre = database.get_window_by_id(cw_window_id)
+                    saved_fonts: dict[str, str] = {}  # cwd -> font
+                    if cw_win_pre:
+                        for tab in cw_win_pre.tabs:
+                            for pane in tab.panes:
+                                if pane.font and pane.cwd:
+                                    saved_fonts[pane.cwd] = pane.font
                     window_state = await read_iterm_window_state(iterm_window)
                     window_state["cw_context_id"] = cw_context_id
                     window_state["cw_window_id"] = cw_window_id
+                    window_state["_saved_fonts"] = saved_fonts
                     iterm_windows_with_cw[iterm_window.window_id] = window_state
                     # Re-establish mapping and user vars
                     database.set_mapping(cw_window_id, iterm_window.window_id, "window")
@@ -284,6 +293,25 @@ async def reconcile(
 
         # Sync tab/pane layout
         database.sync_window_layout(cw_window_id, state["tabs"])
+
+        # Restore saved per-pane fonts (from before sync overwrote them)
+        saved_fonts = state.get("_saved_fonts", {})
+        if saved_fonts:
+            iterm_window_obj = app.get_window_by_id(iterm_id)
+            if iterm_window_obj:
+                for iterm_tab in iterm_window_obj.tabs:
+                    for iterm_session in iterm_tab.sessions:
+                        try:
+                            cwd = await iterm_session.async_get_variable("path")
+                            if cwd and cwd in saved_fonts:
+                                profile = await iterm_session.async_get_profile()
+                                current_font = profile.normal_font or ""
+                                saved_font = saved_fonts[cwd]
+                                if current_font != saved_font:
+                                    await profile.async_set_normal_font(saved_font)
+                                    logger.info("Restored font '%s' for session in %s", saved_font, cwd)
+                        except Exception:
+                            pass
 
         if not cw_window.is_open:
             result.windows_marked_open += 1
