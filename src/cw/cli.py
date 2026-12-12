@@ -790,15 +790,18 @@ def cmd_history_pane(show_file: bool, show_content: bool, limit: int):
 
 @main.command("move")
 @click.argument("target")
-def cmd_move(target: str):
+@click.option("-w", "--window", "move_window", is_flag=True, default=False,
+              help="Move the entire window (not just the current tab).")
+def cmd_move(target: str, move_window: bool):
     """
-    Move the current tab to a Context/Window.
+    Move the current tab (or window) to a Context/Window.
 
     Creates the Context and/or Window if they don't exist (asks first).
 
     \b
     Examples:
       cw move MyProject/Dev          move tab to window "Dev" in "MyProject"
+      cw move -w CLI/Екстензије      move entire window to "CLI" context
       cw move NewProject/Main        creates both if needed
     """
     target = _strip_trailing_slash(target) if target else target
@@ -810,6 +813,27 @@ def cmd_move(target: str):
     if not context_name or not window_name:
         click.echo("Error: both Context and Window name required (e.g. cw move MyProject/Dev)", err=True)
         sys.exit(1)
+
+    # Move entire window = leave current context + join new one
+    if move_window:
+        # Leave current context first
+        response = _daemon_required("leave", {"confirm": True})
+        if not response.get("ok"):
+            error = response.get("error", "")
+            if error != "Window is not tracked by any Context":
+                click.echo(f"Error leaving current context: {error}", err=True)
+                sys.exit(1)
+        # Join new context
+        response = _daemon_required("join", {
+            "name": context_name,
+            "window_name": window_name,
+        })
+        if response.get("ok"):
+            click.echo(f"✓ Window moved to {context_name}/{window_name}.")
+        else:
+            click.echo(f"Error: {response.get('error')}", err=True)
+            sys.exit(1)
+        return
 
     # First check what exists
     response = _daemon_required("move_tab", {
