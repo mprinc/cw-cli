@@ -109,8 +109,20 @@ async def main(connection: iterm2.Connection) -> None:
     # Get the iTerm App singleton
     app = await iterm2.async_get_app(connection)
 
+    # Wait for iTerm to finish restoring windows before reconciliation.
+    # At daemon startup, app.terminal_windows may be empty because iTerm
+    # hasn't created windows yet. Poll until at least one window appears.
+    import asyncio as _asyncio
+    for _attempt in range(10):
+        app = await iterm2.async_get_app(connection)
+        if app.terminal_windows:
+            break
+        logger.info("Waiting for iTerm windows to appear (%d/10)...", _attempt + 1)
+        await _asyncio.sleep(1)
+
     # Run initial reconciliation to catch up on anything missed
     try:
+        app = await iterm2.async_get_app(connection)
         result = await reconcile(app, database)
         logger.info("Initial reconciliation: %s", result)
     except Exception:
