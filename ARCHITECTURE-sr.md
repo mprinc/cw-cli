@@ -1,4 +1,4 @@
-Synced with commit: 17d5a03
+Synced with commit: 70070f3
 
 # CW Архитектура
 
@@ -62,7 +62,7 @@ Synced with commit: 17d5a03
 
 Click-based CLI који комуницира са daemon-ом преко Unix socket-а. За read-only операције (history) чита директно из SQLite.
 
-Команде: `list`, `create`, `join`, `leave`, `move`, `rename`, `open`, `close`, `save`, `history`, `history-pane`, `windows`, `go`, `current`, `refresh`, `reload`, `status`, `backup`, `config`, `completion`
+Команде: `list`, `create`, `join`, `leave`, `move`, `merge`, `rename`, `delete`, `open`, `close`, `save`, `search`, `history`, `history-pane`, `windows`, `go`, `current`, `refresh`, `reload`, `status`, `backup`, `health`, `menu`, `config`, `completion`
 
 ### 3. SQLite база (`src/cw/db.py`)
 
@@ -242,7 +242,8 @@ contextual-walker/
 │   ├── daemon.py            # iTerm2 event loop + socket сервер + monitors
 │   ├── reconciler.py        # State diffing (DB ↔ iTerm)
 │   ├── cli.py               # Click CLI + display formatting
-│   └── completion.py        # Shell completion (bash/zsh/fish) + transliteration
+│   ├── completion.py        # Shell completion (bash/zsh/fish) + transliteration
+│   └── menubar.py           # Menu bar app (rumps) — статус, нотификације
 ├── scripts/
 │   ├── install.sh           # Пуна инсталација (venv, DB, daemon, man, completion)
 │   └── uninstall.sh         # Деинсталација (бекап прво!)
@@ -289,7 +290,7 @@ Daemon wrapper се инсталира у:
 - **`FocusMonitor`** — промјене фокуса (таб, пане, прозор). Синхронизује стање при сваком пребацивању.
 - **`SessionTerminationMonitor`** — затварање сесије
 - **`NewSessionMonitor`** — нова сесија: одмах UUID + HISTFILE за SVE сесије
-- **Checkpoint (5с)** — safety net, прескаче ако је монитор синковао
+- **Checkpoint (5с)** — safety net + continuous health: синк, auto-pair untracked прозора, HISTFILE провјера
 
 ## UUID Lifecycle — детаљан ток кроз отварање и затварање
 

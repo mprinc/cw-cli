@@ -1,4 +1,4 @@
-Synced with commit: 17d5a03
+Synced with commit: 70070f3
 
 # Contextual-Walker
 
@@ -48,7 +48,11 @@ cw join MyProject 3           # Add window by ref number
 cw join MyProject IoT         # Add window by iTerm title
 cw leave                      # Remove current window from its Context
 cw move MyProject/Dev         # Move current tab to Context/Window
+cw move -w CLI/Ext            # Move entire window to another Context
+cw merge Ctx/DupWindow        # Merge duplicate windows
+cw delete OldProject          # Delete a Context (soft-delete)
 cw rename Old New             # Rename Context or Context/Window
+cw search docker              # Search through contexts, windows, history
 cw current                    # Show current Context
 cw list                       # All Contexts with live status
 cw windows                    # Windows in current Context
@@ -66,8 +70,12 @@ cw history MyProject          # View snapshots
 cw history-pane               # Per-pane command history (↑ arrow)
 cw backup                     # Backup database (ZIP)
 cw restore-backup Ctx --from ~/.contextual-walker/backups/2026-10-13.zip
+cw health                     # Diagnostic check
+cw health --fix               # Auto-repair (pair windows, restore data)
 cw refresh                    # Re-apply badges and window titles
 cw reload                     # Reload daemon code (no iTerm restart)
+cw menu show                  # Start menu bar app
+cw menu restart               # Restart menu bar app
 ```
 
 ## Install with custom backup directory

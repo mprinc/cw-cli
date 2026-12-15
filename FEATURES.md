@@ -1,4 +1,4 @@
-Synced with commit: 17d5a03
+Synced with commit: 70070f3
 
 # CW Features
 
@@ -7,9 +7,11 @@ Synced with commit: 17d5a03
 - **Create** empty Contexts or with current window (`cw create`, `-a`)
 - **Join** windows by current focus, ref number, iTerm title, or `Context/WindowName` (`cw join`)
 - **Leave** — remove window from Context by name, ref, or title; safe even if iTerm window no longer exists (`cw leave`)
-- **Move** — move current tab to a Context/Window, creates if needed; auto-cleans source window if last tab moved out (`cw move`)
+- **Move** — move current tab or entire window (`-w`) to a Context/Window; auto-cleans source window if last tab moved out (`cw move`)
+- **Merge** — merge duplicate windows with same name in a context (`cw merge`)
 - **Rename** Contexts and Windows (`cw rename`)
-- **Delete** Contexts with soft-delete (recoverable)
+- **Delete** Contexts with soft-delete, closes open windows first (`cw delete`)
+- **Search** — search through contexts, windows, tabs, panes, history (`cw search`)
 
 ## Window Tracking
 
@@ -21,7 +23,8 @@ Synced with commit: 17d5a03
   - Focus change monitor (on every tab/pane/window switch)
   - Session creation/termination monitors
   - Periodic checkpoint every 5 seconds (safety net)
-- Reconciliation on daemon startup (catches missed changes)
+- Reconciliation on daemon startup with 4-level fallback matching (title → geometry → tabs → CWD)
+- Checkpoint auto-pairs untracked windows and ensures HISTFILE on all sessions
 
 ## Browsing & Navigation
 
@@ -43,7 +46,8 @@ Synced with commit: 17d5a03
 ## Save & Restore
 
 - **Close** — save-before-close principle; aborts if save fails (`cw close`)
-  - Without arguments closes current window (with confirmation)
+  - Always asks for confirmation (skip with `-y`)
+  - Restored windows open maximized (full screen size, not fullscreen mode)
 - **Open** — restores window position, tabs, panes, CWDs, tab titles, session names, **font size** (`cw open`)
   - Already-open window → focuses it instead of error
   - Per-pane history preserved across close/open (stable UUID)
@@ -51,14 +55,31 @@ Synced with commit: 17d5a03
 - **Save** — explicit snapshot (`cw save`)
 - **History** — view snapshots with full timestamps (`cw history`)
 
+## Search
+
+- `cw search <text>` — search through CW hierarchy
+- Levels: `--depth context|window|tab|pane|history|content` (default: history)
+- Match modes: `--match exact|fuzzy|regex` (default: fuzzy)
+- Fuzzy includes bidirectional Latin ↔ Cyrillic transliteration
+- Icons per level: 📂 context, 🪟 window, 📑 tab, ⊞ pane, 📜 history, 📄 content
+
 ## Shell Completion (bash / zsh / fish)
 
-- All commands and subcommands
+- All commands, subcommands, and flags
 - Context names with `/` suffix for window drill-down
 - iTerm window titles for `go`, `join`, `leave`
+- Flag completion: `--depth`, `--match`, `--fix`, `--yes`, `--all`
+- Menu subcommands: `show`, `hide`, `status`, `restart`
 - Case-insensitive matching
 - **Bidirectional** Latin ↔ Cyrillic transliteration with fuzzy digraph matching (`S` matches `Школа`, `Лит` matches `LitTerra`)
 - Baby latinica support (`sh`→ш, `ch`→ч, `dzh`→џ, `cj`→ћ)
+
+## Health & Diagnostics
+
+- `cw health` — report all issues (unpaired windows, 0-tab, stale mappings, duplicates)
+- `cw health --fix` — auto-repair: pair windows, restore from snapshots, fix stale flags
+- Duplicate detection with suggested `cw merge` command
+- Snapshot restore uses new UUIDs to avoid conflicts with live windows
 
 ## iTerm Integration
 
@@ -85,6 +106,19 @@ Synced with commit: 17d5a03
 - Detects new modules that require restart
 - All handlers in try/except — never affects iTerm stability
 - Smart checkpoint: skips if a monitor already synced recently
+- Continuous health: checkpoint auto-pairs untracked windows and sets HISTFILE
+- Waits for iTerm windows before reconciliation at startup
+
+## Menu Bar App
+
+- `cw menu show/hide/status/restart` — system tray status app
+- CW logo in menu, status summary (errors/warnings)
+- Context/window list: open on top (sorted), closed below separator
+- Click open window → focus in iTerm; click closed → open (restore)
+- Problem details per window (submenu with error descriptions)
+- Notification preferences (checkboxes, persisted in config.json)
+- macOS notifications for window open/close, problems detected/resolved
+- Auto-starts with daemon at iTerm launch
 
 ## Backup & Config
 

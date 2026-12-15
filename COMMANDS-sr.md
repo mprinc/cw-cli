@@ -1,4 +1,4 @@
-Synced with commit: 17d5a03
+Synced with commit: 70070f3
 
 # CW Референца команди
 
@@ -239,6 +239,7 @@ cw go IoT                                   # Прозор по iTerm насло
 
 ```bash
 cw move МојПројекат/Dev              # Помјери таб у постојећи или нови прозор
+cw move -w CLI/Екстензије            # Помјери цијели прозор у други контекст
 cw move НовиПројекат/Main            # Креира контекст + прозор ако треба
 ```
 
@@ -380,6 +381,71 @@ cw config --backup-dir ~/Documents/Backups        # Постави бекап ф
 ```bash
 bash scripts/install.sh --backup-dir ~/Documents/CW-Backups
 ```
+
+---
+
+## `cw search <упит>`
+
+Претражује кроз CW хијерархију: имена контекста, прозора, табова, CWD пане-ова, историју команди и садржај терминала.
+
+```bash
+cw search docker                          # fuzzy претрага, дубина=history
+cw search docker --depth tab              # само контексти + прозори + табови
+cw search docker --match regex            # regex
+```
+
+Опције:
+- `-d`, `--depth` — дубина: `context`, `window`, `tab`, `pane`, `history` (подразумјевано), `content`
+- `-m`, `--match` — тип: `exact`, `fuzzy` (подразумјевано), `regex`
+
+Иконице по нивоу: 📂 контекст, 🪟 прозор, 📑 таб, ⊞ pane, 📜 историја, 📄 садржај.
+
+---
+
+## `cw merge <контекст>/<прозор>`
+
+Спаја дупликате прозора (исто име у истом контексту) у један.
+
+```bash
+cw merge Colabo/DataTalks
+```
+
+---
+
+## `cw delete <име>`
+
+Soft-delete контекста. Затвара отворене прозоре, означава као обрисан (повратив из snapshot-а).
+
+```bash
+cw delete СтариПројекат          # тражи потврду
+cw delete __e2e_test -y           # без потврде
+```
+
+---
+
+## `cw health [--fix]`
+
+Дијагностика CW стања: неупарени прозори, празни табови, застарјели mapping-и, дупликати.
+
+```bash
+cw health                     # само извјештај
+cw health --fix               # аутоматска поправка
+```
+
+---
+
+## `cw menu <подкоманда>`
+
+CW Menu Bar — апликација у системском менију.
+
+```bash
+cw menu show                  # покрени
+cw menu hide                  # заустави
+cw menu status                # статус
+cw menu restart               # рестарт
+```
+
+Аутоматски се покреће при старту daemon-а.
 
 ---
 

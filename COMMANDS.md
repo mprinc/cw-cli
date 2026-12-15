@@ -1,4 +1,4 @@
-Synced with commit: 17d5a03
+Synced with commit: 70070f3
 
 # CW Command Reference
 
@@ -252,8 +252,12 @@ Move the current tab to a Context/Window. Creates Context and/or Window if they 
 
 ```bash
 cw move MyProject/Dev              # Move tab to existing or new window
+cw move -w CLI/Extensions          # Move entire window to another Context
 cw move NewProject/Main            # Creates context + window if needed
 ```
+
+Options:
+- `-w`, `--window` — move the entire window (not just current tab)
 
 If the target window is open, the tab is moved into it. If it doesn't exist, a new window is created from the tab. The source window is automatically synced after the move — if the last tab was moved out, the source window is removed from its Context.
 
@@ -397,6 +401,82 @@ You can also set the backup directory during installation:
 ```bash
 bash scripts/install.sh --backup-dir ~/Documents/CW-Backups
 ```
+
+---
+
+## `cw search <query>`
+
+Search through the CW hierarchy: context names, window names, tab titles, pane CWDs, command history, and terminal content.
+
+```bash
+cw search docker                          # fuzzy search, depth=history
+cw search docker --depth tab              # only contexts + windows + tabs
+cw search docker --depth content          # include visible terminal text
+cw search docker --match exact            # exact match
+cw search docker --match regex            # regex
+```
+
+Options:
+- `-d`, `--depth` — search depth: `context`, `window`, `tab`, `pane`, `history` (default), `content`
+- `-m`, `--match` — match type: `exact`, `fuzzy` (default), `regex`
+
+Fuzzy matching includes bidirectional Latin ↔ Cyrillic transliteration.
+
+Output uses hierarchy icons: 📂 context, 🪟 window, 📑 tab, ⊞ pane, 📜 history, 📄 content.
+
+---
+
+## `cw merge <context>/<window>`
+
+Merge duplicate windows (same name in same context) into one.
+
+```bash
+cw merge Colabo/DataTalks
+```
+
+Shows a merge plan and asks for confirmation. Picks the best window (most panes), moves unique tabs from duplicates, deduplicates matching tabs (keeps the richer one).
+
+---
+
+## `cw delete <name>`
+
+Soft-delete a Context. Closes open windows first, then marks as deleted (recoverable from snapshots).
+
+```bash
+cw delete OldProject          # asks for confirmation
+cw delete __e2e_test -y       # skip confirmation
+```
+
+Options:
+- `-y`, `--yes` — skip confirmation
+
+---
+
+## `cw health [--fix]`
+
+Diagnostic check of CW state. Reports unpaired windows, empty tabs/panes, stale mappings, duplicate windows, and missing snapshot data.
+
+```bash
+cw health                     # report only
+cw health --fix               # attempt auto-repair
+```
+
+With `--fix`: pairs untracked windows, restores tabs/panes from snapshots, fixes stale open/closed flags, cleans orphaned mappings.
+
+---
+
+## `cw menu <subcommand>`
+
+CW Menu Bar — system tray status app.
+
+```bash
+cw menu show                  # start menu bar app
+cw menu hide                  # stop
+cw menu status                # check if running
+cw menu restart               # restart
+```
+
+The menu bar app shows context/window status, allows click-to-focus (open windows) or click-to-open (closed windows), and sends macOS notifications for state changes. Auto-starts with the daemon.
 
 ---
 

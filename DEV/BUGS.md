@@ -1,4 +1,4 @@
-Synced with commit: 17d5a03
+Synced with commit: 70070f3
 
 # Known Bugs & Fixes
 
@@ -208,3 +208,42 @@ For these, iTerm restart is required.
 **Problem:** `_cmd_leave` iterated `iterm_window.tabs` without checking if `iterm_window` is None (happens when window exists in DB but has no iTerm mapping).
 
 **Fix:** Early return if `iterm_window is None` — still removes membership and deactivates mappings, just skips clearing user variables.
+
+---
+
+### BUG-012: `sync_window_layout` deletes tabs when called with empty data
+
+**Status:** SOLVED  
+**Discovered:** 2026-12-11  
+**Severity:** Critical — silent data loss  
+**Fixed in:** `b228a90`
+
+**Problem:** `sync_window_layout` unconditionally runs `DELETE FROM tabs WHERE window_id = ?` even when `tabs_data` is empty. If called for a window that doesn't exist in iTerm (e.g. during reconciliation), all saved tabs/panes are permanently deleted.
+
+**Fix:** Early return when `tabs_data` is empty — never delete existing tabs without replacement data.
+
+---
+
+### BUG-013: Reconciliation runs before iTerm creates windows
+
+**Status:** SOLVED  
+**Discovered:** 2026-12-13  
+**Severity:** Critical — all windows marked closed on restart  
+**Fixed in:** `ee1b60b`
+
+**Problem:** Daemon starts before iTerm restores windows. `app.terminal_windows` is empty → reconciliation marks all mapped windows as closed → mappings deactivated → `_ensure_all_sessions_have_histfile` generates new UUIDs → history lost.
+
+**Fix:** Poll up to 10 seconds for at least one iTerm window to appear before running reconciliation.
+
+---
+
+### BUG-014: Snapshot restore uses conflicting tab/pane UUIDs
+
+**Status:** SOLVED  
+**Discovered:** 2026-12-12  
+**Severity:** High — restored data deleted by checkpoint  
+**Fixed in:** `b228a90`, `3d78560`
+
+**Problem:** `cw health --fix` restored tabs/panes from snapshots using original UUIDs. If those UUIDs were also in use by live windows, checkpoint would sync the live window and CASCADE-delete the restored data.
+
+**Fix:** Generate new tab UUIDs on restore. For pane UUIDs, check for conflicts — if pane ID is in another window, generate new UUID and copy the history file.
