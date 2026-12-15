@@ -544,9 +544,217 @@ def _get_handler(command: str):
         "health": _cmd_health,
         "merge": _cmd_merge,
         "delete_context": _cmd_delete_context,
+        "search": _cmd_search,
         "_complete_iterm_titles": _cmd_complete_iterm_titles,
     }
     return handlers.get(command)
+
+
+async def _cmd_search(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
+    """
+    Search through CW hierarchy (contexts, windows, tabs, panes, history, content).
+
+    @param args: {"query": str, "depth": str, "match": str}
+    """
+    import re
+
+    query = args.get("query", "")
+    depth = args.get("depth", "history")
+    match_type = args.get("match", "fuzzy")
+
+    if not query:
+        return {"ok": False, "error": "query is required"}
+
+    # Depth levels in order
+    LEVELS = ["context", "window", "tab", "pane", "history", "content"]
+    try:
+        max_depth = LEVELS.index(depth)
+    except ValueError:
+        return {"ok": False, "error": f"Invalid depth: {depth}"}
+
+    # Build match function
+    def _build_matcher(query_str: str, match_type: str):
+        if match_type == "exact":
+            q = query_str.lower()
+            return lambda text: q in text.lower()
+        elif match_type == "regex":
+            try:
+                pattern = re.compile(query_str, re.IGNORECASE)
+            except re.error as e:
+                return None, str(e)
+            return lambda text: bool(pattern.search(text))
+        else:  # fuzzy
+            q_lower = query_str.lower()
+            # Latin → Cyrillic transliteration (Serbian)
+            lat2cyr = {
+                'a': 'а', 'b': 'б', 'v': 'в', 'g': 'г', 'd': 'д', 'đ': 'ђ',
+                'e': 'е', 'ž': 'ж', 'z': 'з', 'i': 'и', 'j': 'ј', 'k': 'к',
+                'l': 'л', 'lj': 'љ', 'm': 'м', 'n': 'н', 'nj': 'њ', 'o': 'о',
+                'p': 'п', 'r': 'р', 's': 'с', 't': 'т', 'ć': 'ћ', 'u': 'у',
+                'f': 'ф', 'h': 'х', 'c': 'ц', 'č': 'ч', 'dž': 'џ', 'š': 'ш',
+                'dj': 'ђ', 'zh': 'ж', 'sh': 'ш', 'ch': 'ч', 'dzh': 'џ',
+            }
+            cyr2lat = {
+                'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'ђ': 'đ',
+                'е': 'e', 'ж': 'ž', 'з': 'z', 'и': 'i', 'ј': 'j', 'к': 'k',
+                'л': 'l', 'љ': 'lj', 'м': 'm', 'н': 'n', 'њ': 'nj', 'о': 'o',
+                'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'ћ': 'ć', 'у': 'u',
+                'ф': 'f', 'х': 'h', 'ц': 'c', 'ч': 'č', 'џ': 'dž', 'ш': 'š',
+            }
+
+            def transliterate_lat2cyr(text):
+                result = ''
+                i = 0
+                t = text.lower()
+                while i < len(t):
+                    if i + 3 <= len(t) and t[i:i+3] in lat2cyr:
+                        result += lat2cyr[t[i:i+3]]
+                        i += 3
+                    elif i + 2 <= len(t) and t[i:i+2] in lat2cyr:
+                        result += lat2cyr[t[i:i+2]]
+                        i += 2
+                    elif t[i] in lat2cyr:
+                        result += lat2cyr[t[i]]
+                        i += 1
+                    else:
+                        result += t[i]
+                        i += 1
+                return result
+
+            def transliterate_cyr2lat(text):
+                result = ''
+                for ch in text.lower():
+                    result += cyr2lat.get(ch, ch)
+                return result
+
+            q_cyr = transliterate_lat2cyr(query_str)
+            q_lat = transliterate_cyr2lat(query_str)
+
+            def fuzzy_match(text):
+                t = text.lower()
+                if q_lower in t:
+                    return True
+                if q_cyr in t:
+                    return True
+                t_lat = transliterate_cyr2lat(text)
+                if q_lat in t_lat:
+                    return True
+                return False
+
+            return fuzzy_match
+
+    matcher = _build_matcher(query, match_type)
+    if isinstance(matcher, tuple):
+        return {"ok": False, "error": f"Invalid regex: {matcher[1]}"}
+
+    matches = []
+
+    try:
+        contexts = database.list_contexts()
+        for ctx in contexts:
+            ctx_path = [ctx.name]
+
+            # context level
+            if max_depth >= 0 and matcher(ctx.name):
+                matches.append({
+                    "path": list(ctx_path),
+                    "level": "context",
+                    "text": ctx.name,
+                    "line": None,
+                })
+
+            if max_depth < 1:
+                continue
+
+            for win in ctx.windows:
+                win_path = ctx_path + [win.name]
+
+                if matcher(win.name):
+                    matches.append({
+                        "path": list(win_path),
+                        "level": "window",
+                        "text": win.name,
+                        "line": None,
+                    })
+
+                if max_depth < 2:
+                    continue
+
+                for tab in win.tabs:
+                    tab_path = win_path + [tab.title]
+
+                    if matcher(tab.title):
+                        matches.append({
+                            "path": list(tab_path),
+                            "level": "tab",
+                            "text": tab.title,
+                            "line": None,
+                        })
+
+                    if max_depth < 3:
+                        continue
+
+                    for pane in tab.panes:
+                        pane_path = tab_path + [pane.cwd or pane.title or pane.id]
+
+                        for field in [pane.cwd, pane.title]:
+                            if field and matcher(field):
+                                matches.append({
+                                    "path": list(pane_path),
+                                    "level": "pane",
+                                    "text": field,
+                                    "line": None,
+                                })
+
+                        if max_depth >= 4:
+                            # history
+                            history_file = HISTORY_DIR / f"{pane.id}.history.txt"
+                            if history_file.exists():
+                                try:
+                                    lines = history_file.read_text(
+                                        encoding="utf-8", errors="replace"
+                                    ).splitlines()
+                                    for line_num, line in enumerate(lines, 1):
+                                        if line.strip() and matcher(line):
+                                            matches.append({
+                                                "path": list(pane_path),
+                                                "level": "history",
+                                                "text": line.strip(),
+                                                "line": line_num,
+                                            })
+                                except OSError:
+                                    pass
+
+                        if max_depth >= 5:
+                            # content — read from live iTerm session
+                            try:
+                                session = app.get_session_by_id(pane.id)
+                                if session:
+                                    contents = await session.async_get_contents()
+                                    for line_num, line_obj in enumerate(contents, 1):
+                                        line_text = line_obj.string
+                                        if line_text.strip() and matcher(line_text):
+                                            matches.append({
+                                                "path": list(pane_path),
+                                                "level": "content",
+                                                "text": line_text.strip(),
+                                                "line": line_num,
+                                            })
+                            except Exception:
+                                pass
+
+    except Exception as exc:
+        logging.exception("search failed")
+        return {"ok": False, "error": str(exc)}
+
+    return {
+        "ok": True,
+        "data": {
+            "matches": matches,
+            "query": query,
+            "match_type": match_type,
+        },
+    }
 
 
 async def _cmd_reload(args: dict, app: iterm2.App, database: CwDatabase) -> dict:

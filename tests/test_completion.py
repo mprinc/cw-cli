@@ -50,7 +50,7 @@ class TestTransliteration:
             "list", "create", "join", "leave", "move", "merge", "open", "close",
             "delete", "save", "history", "history-pane", "status", "windows", "go",
             "rename", "current", "refresh", "reload", "backup",
-            "restore-backup", "config", "completion", "health", "menu",
+            "restore-backup", "config", "completion", "health", "search", "menu",
         ]
         for shell in ["bash", "zsh", "fish"]:
             script = generate_completion(shell)

@@ -1418,6 +1418,129 @@ def cmd_delete(name: str, yes: bool):
         sys.exit(1)
 
 
+# ─── cw search ─────────────────────────────────────────────────────
+
+@main.command("search")
+@click.argument("query")
+@click.option(
+    "--depth", "-d",
+    type=click.Choice(["context", "window", "tab", "pane", "history", "content"]),
+    default="history",
+    help="How deep to search (default: history).",
+)
+@click.option(
+    "--match", "-m", "match_type",
+    type=click.Choice(["exact", "fuzzy", "regex"]),
+    default="fuzzy",
+    help="Match mode (default: fuzzy with Latin↔Cyrillic transliteration).",
+)
+def cmd_search(query: str, depth: str, match_type: str):
+    """
+    Search through CW hierarchy for QUERY.
+
+    \b
+    Searches context names, window names, tab titles, pane CWDs,
+    pane history, and live terminal content — grouped by location.
+    """
+    response = _daemon_required("search", {
+        "query": query,
+        "depth": depth,
+        "match": match_type,
+    })
+    if not response.get("ok"):
+        click.echo(f"Error: {response.get('error')}", err=True)
+        sys.exit(1)
+
+    data = response["data"]
+    matches = data["matches"]
+
+    click.echo(click.style(
+        f'\n\U0001f50d "{data["query"]}" ({data["match_type"]}, depth={depth})',
+        bold=True,
+    ))
+
+    if not matches:
+        click.echo("\nNo matches found.")
+        return
+
+    click.echo(f"\n{len(matches)} match(es):\n")
+
+    # Group matches by context → window hierarchy
+    from collections import OrderedDict
+    grouped: dict[str, dict] = OrderedDict()
+
+    for m in matches:
+        path = m["path"]
+        ctx_name = path[0] if len(path) > 0 else "?"
+        win_name = path[1] if len(path) > 1 else None
+        tab_name = path[2] if len(path) > 2 else None
+        pane_name = path[3] if len(path) > 3 else None
+
+        if ctx_name not in grouped:
+            grouped[ctx_name] = OrderedDict()
+
+        ctx_group = grouped[ctx_name]
+        level = m["level"]
+
+        if level == "context":
+            ctx_group.setdefault("__context__", []).append(m)
+        elif win_name is not None:
+            if win_name not in ctx_group:
+                ctx_group[win_name] = OrderedDict()
+            win_group = ctx_group[win_name]
+
+            if level == "window":
+                win_group.setdefault("__window__", []).append(m)
+            elif tab_name is not None:
+                if tab_name not in win_group:
+                    win_group[tab_name] = OrderedDict()
+                tab_group = win_group[tab_name]
+
+                if level == "tab":
+                    tab_group.setdefault("__tab__", []).append(m)
+                elif pane_name is not None:
+                    if pane_name not in tab_group:
+                        tab_group[pane_name] = []
+                    tab_group[pane_name].append(m)
+
+    # Render
+    for ctx_name, ctx_group in grouped.items():
+        click.echo(click.style(ctx_name, fg="yellow", bold=True))
+
+        if "__context__" in ctx_group:
+            for m in ctx_group["__context__"]:
+                click.echo(f"  matched: {m['text']}")
+
+        for win_name, win_group in ctx_group.items():
+            if win_name == "__context__" or not isinstance(win_group, dict):
+                continue
+            click.echo(f"  \u2514\u2500\u2500 {click.style(win_name, fg='yellow')}")
+
+            if "__window__" in win_group:
+                for m in win_group["__window__"]:
+                    click.echo(f"        matched: {m['text']}")
+
+            for tab_name, tab_group in win_group.items():
+                if tab_name == "__window__" or not isinstance(tab_group, dict):
+                    continue
+                click.echo(f"        \u2514\u2500\u2500 {click.style('[tab] ' + tab_name, fg='blue')}")
+
+                if "__tab__" in tab_group:
+                    for m in tab_group["__tab__"]:
+                        click.echo(f"              matched: {m['text']}")
+
+                for pane_name, pane_matches in tab_group.items():
+                    if pane_name == "__tab__" or not isinstance(pane_matches, list):
+                        continue
+                    click.echo(f"              \u2514\u2500\u2500 {click.style('[pane] ' + pane_name, fg='green')}")
+                    for m in pane_matches:
+                        line_info = f":{m['line']}" if m.get("line") else ""
+                        label = f"[{m['level']}{line_info}]"
+                        click.echo(f"                    \u2514\u2500\u2500 {label} {m['text']}")
+
+    click.echo()
+
+
 # ─── cw health ─────────────────────────────────────────────────────
 
 @main.command("health")
