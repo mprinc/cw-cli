@@ -87,7 +87,7 @@ class CWMenuBarApp(rumps.App):
 
         # Previous state for change detection
         self._prev_issues = set()
-        self._prev_contexts = {}
+        self._prev_windows = {}  # "Context/Window" -> is_open
 
         # Build initial menu
         self._build_menu()
@@ -403,18 +403,25 @@ class CWMenuBarApp(rumps.App):
             for r in resolved:
                 _notify("CW Ријешено", r[:100], "Glass")
 
-        # Context open/close changes
-        current_ctx = {c["name"]: c["status"] for c in contexts}
-        for name, status in current_ctx.items():
-            prev_status = self._prev_contexts.get(name)
-            if prev_status and prev_status != status:
-                if status == "OPEN" and self._notify_open:
-                    _notify("CW", f"Отворен: {name}", "default")
-                elif status == "CLOSED" and self._notify_close:
-                    _notify("CW", f"Затворен: {name}", "default")
+        # Window open/close changes (per window, not just context)
+        current_windows: dict[str, bool] = {}  # "Context/Window" -> is_open
+        for ctx in contexts:
+            win_resp = _send_to_daemon("windows_live", {"context_name": ctx["name"]})
+            if win_resp and win_resp.get("ok"):
+                for win in win_resp["data"].get("windows", []):
+                    key = f"{ctx['name']}/{win['name']}"
+                    current_windows[key] = win["is_open"]
+
+        for key, is_open in current_windows.items():
+            prev_open = self._prev_windows.get(key)
+            if prev_open is not None and prev_open != is_open:
+                if is_open and self._notify_open:
+                    _notify("CW", f"Отворен: {key}", "default")
+                elif not is_open and self._notify_close:
+                    _notify("CW", f"Затворен: {key}", "default")
 
         self._prev_issues = current_issues
-        self._prev_contexts = current_ctx
+        self._prev_windows = current_windows
 
     # ─── Health check ────────────────────────────────────────────
 
