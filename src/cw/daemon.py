@@ -1806,11 +1806,16 @@ async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict
                                 database.deactivate_mappings_for_cw_id(window.id)
                                 repairs.append(f"Cleaned stale mapping for \"{window.name}\"")
 
-        # ─── C) Snapshot health — restore 0-tab windows ─────────
+        # ─── C) Snapshot health — restore windows with missing data ──
         import uuid as _uuid
+        from cw.constants import HISTORY_DIR
         for context in all_contexts:
             for window in context.windows:
-                if not window.is_member or window.tabs:
+                if not window.is_member:
+                    continue
+                # Check if window needs restore: 0 tabs, or any tab with 0 panes
+                has_empty_tabs = any(not t.panes for t in window.tabs)
+                if window.tabs and not has_empty_tabs:
                     continue
                 # Search ALL snapshots for this window's tab data (by name)
                 rows = database.conn.execute(
