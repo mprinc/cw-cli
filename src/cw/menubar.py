@@ -59,10 +59,15 @@ def _send_to_daemon(command: str, args: dict | None = None) -> dict | None:
         return None
 
 
-def _notify(title: str, message: str, sound: str = "default"):
-    """Show a macOS notification via rumps (no Script Editor popup)."""
+def _notify(title: str, message: str, sound: str = "default", action: str = "cw health"):
+    """Show a macOS notification. Click 'Show' runs action in iTerm."""
     try:
-        rumps.notification(title, "", message, sound=sound)
+        rumps.notification(
+            title, "", message,
+            sound=sound,
+            action_button="Прикажи",
+            data={"action": action},
+        )
     except Exception:
         pass
 
@@ -451,6 +456,20 @@ class CWMenuBarApp(rumps.App):
             self._refresh(None)
         else:
             _notify("CW Health", "Грешка при провјери здравља", "Basso")
+
+    @rumps.notifications
+    def _on_notification_click(self, info):
+        """Handle click on notification 'Show' button."""
+        data = info.get("data") if isinstance(info, dict) else {}
+        if not data:
+            return
+        action = data.get("action", "cw health")
+        # Open iTerm and run the command
+        subprocess.Popen([
+            "osascript", "-e",
+            f'tell application "iTerm" to tell current window to '
+            f'create tab with default profile command "{action}"',
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _quit(self, _):
         rumps.quit_application()
