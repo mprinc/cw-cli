@@ -16,6 +16,7 @@ Usage:
     cw focus <ctx>[/<window>]       Jump to a Context window
     cw focus -                      Jump back to previous Context
     cw backup                       Backup database to timestamped folder
+    cw merge <ctx>/<window>          Merge duplicate windows
     cw health [--fix]               Diagnostic check and auto-repair
     cw completion <shell>           Output shell completion script
 
@@ -878,6 +879,73 @@ def cmd_move(target: str, move_window: bool):
 
     if response.get("ok"):
         click.echo(f"✓ Tab moved to {context_name}/{window_name}.")
+    else:
+        click.echo(f"Error: {response.get('error')}", err=True)
+        sys.exit(1)
+
+
+# ─── cw merge ─────────────────────────────────────────────────────
+
+@main.command("merge")
+@click.argument("target")
+def cmd_merge(target: str):
+    """
+    Merge duplicate windows (same name in same context).
+
+    \b
+    Examples:
+      cw merge Colabo/DataTalks    merge duplicate "DataTalks" windows in "Colabo"
+    """
+    target = _strip_trailing_slash(target) if target else target
+    if "/" not in target:
+        click.echo("Error: specify Context/Window (e.g. cw merge Colabo/DataTalks)", err=True)
+        sys.exit(1)
+
+    context_name, window_name = target.split("/", 1)
+    if not context_name or not window_name:
+        click.echo("Error: both Context and Window name required", err=True)
+        sys.exit(1)
+
+    # Dry run first — show what would happen
+    response = _daemon_required("merge", {
+        "context_name": context_name,
+        "window_name": window_name,
+        "confirm": False,
+    })
+    if not response.get("ok"):
+        click.echo(f"Error: {response.get('error')}", err=True)
+        sys.exit(1)
+
+    plan = response["data"]["plan"]
+    target_info = plan["target"]
+    click.echo(click.style("Merge plan:", bold=True))
+    click.echo(f"  Target: {target_info['tabs']} tab(s), {target_info['panes']} pane(s)"
+               f"{' (open)' if target_info['is_open'] else ' (closed)'}")
+
+    for i, src in enumerate(plan["sources"], 1):
+        click.echo(f"  Source #{i}: {src['tabs']} tab(s), {src['panes']} pane(s)")
+        if src["tabs_to_move"]:
+            click.echo(f"    Move: {', '.join(src['tabs_to_move'])}")
+        if src["tabs_to_deduplicate"]:
+            for dup in src["tabs_to_deduplicate"]:
+                click.echo(f"    Dedup: \"{dup['title']}\" — keep {dup['keep']}"
+                           f" ({dup['source_panes']} vs {dup['target_panes']} panes)")
+
+    if not click.confirm("\nProceed with merge?"):
+        click.echo("Cancelled.")
+        return
+
+    # Execute
+    response = _daemon_required("merge", {
+        "context_name": context_name,
+        "window_name": window_name,
+        "confirm": True,
+    })
+    if response.get("ok"):
+        data = response["data"]
+        click.echo(f"✓ Merged: {data['merged_tabs']} tab(s) moved, "
+                   f"{data['deduplicated_tabs']} deduplicated, "
+                   f"{data['deactivated_windows']} window(s) deactivated.")
     else:
         click.echo(f"Error: {response.get('error')}", err=True)
         sys.exit(1)

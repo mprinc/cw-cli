@@ -47,7 +47,7 @@ class TestTransliteration:
     def test_all_commands_present(self):
         """All CLI commands must appear in completion scripts."""
         commands = [
-            "list", "create", "join", "leave", "move", "open", "close",
+            "list", "create", "join", "leave", "move", "merge", "open", "close",
             "save", "history", "history-pane", "status", "windows", "go",
             "rename", "current", "refresh", "reload", "backup",
             "restore-backup", "config", "completion", "health", "menu",

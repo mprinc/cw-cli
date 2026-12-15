@@ -542,6 +542,7 @@ def _get_handler(command: str):
         "windows_live": _cmd_windows_live,
         "move_tab": _cmd_move_tab,
         "health": _cmd_health,
+        "merge": _cmd_merge,
         "_complete_iterm_titles": _cmd_complete_iterm_titles,
     }
     return handlers.get(command)
@@ -1319,6 +1320,152 @@ async def _try_pair_window(
     return None
 
 
+async def _cmd_merge(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
+    """
+    Merge duplicate windows (same name in same context).
+
+    @param args: {"context_name": str, "window_name": str, "confirm": bool}
+    """
+    try:
+        context_name = args.get("context_name", "")
+        window_name = args.get("window_name", "")
+        confirm = args.get("confirm", False)
+
+        ctx = database.get_context_by_name(context_name)
+        if not ctx:
+            return {"ok": False, "error": f"Context \"{context_name}\" not found"}
+
+        # Find all member windows with this name (tabs+panes already loaded)
+        duplicates = [w for w in ctx.windows if w.is_member and w.name == window_name]
+        if len(duplicates) < 2:
+            return {"ok": False, "error": "No duplicates found"}
+
+        # Pick best target: more panes > more tabs > is_open > newer updated_at
+        def _score(w):
+            total_panes = sum(len(t.panes) for t in w.tabs)
+            total_tabs = len(w.tabs)
+            # Get updated_at from DB
+            row = database.conn.execute(
+                "SELECT updated_at FROM windows WHERE id = ?", (w.id,),
+            ).fetchone()
+            updated = row["updated_at"] if row else ""
+            return (total_panes, total_tabs, int(w.is_open), updated)
+
+        duplicates.sort(key=_score, reverse=True)
+        target = duplicates[0]
+        sources = duplicates[1:]
+
+        # Build merge plan
+        target_tab_titles = {t.title for t in target.tabs}
+        plan = {
+            "target": {
+                "id": target.id,
+                "tabs": len(target.tabs),
+                "panes": sum(len(t.panes) for t in target.tabs),
+                "is_open": target.is_open,
+            },
+            "sources": [],
+        }
+
+        for src in sources:
+            src_info = {
+                "id": src.id,
+                "tabs": len(src.tabs),
+                "panes": sum(len(t.panes) for t in src.tabs),
+                "is_open": src.is_open,
+                "tabs_to_move": [],
+                "tabs_to_deduplicate": [],
+            }
+            for tab in src.tabs:
+                if tab.title in target_tab_titles:
+                    # True duplicate — keep the one with more panes
+                    target_tab = next(
+                        (t for t in target.tabs if t.title == tab.title), None
+                    )
+                    if target_tab:
+                        src_info["tabs_to_deduplicate"].append({
+                            "title": tab.title,
+                            "source_panes": len(tab.panes),
+                            "target_panes": len(target_tab.panes),
+                            "keep": "source" if len(tab.panes) > len(target_tab.panes) else "target",
+                        })
+                else:
+                    src_info["tabs_to_move"].append(tab.title or f"tab#{tab.tab_order}")
+            plan["sources"].append(src_info)
+
+        if not confirm:
+            return {"ok": True, "data": {"plan": plan, "dry_run": True}}
+
+        # Execute merge
+        merged_tabs = 0
+        deduplicated_tabs = 0
+        deactivated_windows = 0
+
+        for i, src in enumerate(sources):
+            src_plan = plan["sources"][i]
+
+            # Move unique tabs to target
+            for tab in src.tabs:
+                if tab.title in target_tab_titles:
+                    # Deduplicate: keep whichever has more panes
+                    target_tab = next(
+                        (t for t in target.tabs if t.title == tab.title), None
+                    )
+                    if target_tab and len(tab.panes) > len(target_tab.panes):
+                        # Source tab is better — replace target tab
+                        with database.transaction() as cursor:
+                            cursor.execute("DELETE FROM panes WHERE tab_id = ?", (target_tab.id,))
+                            cursor.execute("DELETE FROM tabs WHERE id = ?", (target_tab.id,))
+                            cursor.execute(
+                                "UPDATE tabs SET window_id = ? WHERE id = ?",
+                                (target.id, tab.id),
+                            )
+                            cursor.execute(
+                                "UPDATE panes SET tab_id = ? WHERE tab_id = ?",
+                                (tab.id, tab.id),
+                            )
+                    else:
+                        # Target tab is better — delete source tab
+                        with database.transaction() as cursor:
+                            cursor.execute("DELETE FROM panes WHERE tab_id = ?", (tab.id,))
+                            cursor.execute("DELETE FROM tabs WHERE id = ?", (tab.id,))
+                    deduplicated_tabs += 1
+                else:
+                    # Move tab to target window
+                    with database.transaction() as cursor:
+                        cursor.execute(
+                            "UPDATE tabs SET window_id = ? WHERE id = ?",
+                            (target.id, tab.id),
+                        )
+                    merged_tabs += 1
+                    target_tab_titles.add(tab.title)
+
+            # Deactivate source window
+            database.update_window_state(src.id, is_member=False)
+            database.deactivate_mappings_for_cw_id(src.id)
+
+            # Transfer any active mapping to target if target has none
+            iterm_id = database.get_iterm_id_for_cw(src.id)
+            if iterm_id and not database.get_iterm_id_for_cw(target.id):
+                database.set_mapping(target.id, iterm_id, "window")
+
+            deactivated_windows += 1
+
+        return {
+            "ok": True,
+            "data": {
+                "merged_tabs": merged_tabs,
+                "deduplicated_tabs": deduplicated_tabs,
+                "deactivated_windows": deactivated_windows,
+                "target_id": target.id,
+            },
+        }
+
+    except Exception as exc:
+        logger.exception("merge failed")
+        return {"ok": False, "error": str(exc)}
+
+
 async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
     """
     Diagnostic health check: pairing, DB integrity, snapshot health.
@@ -1384,6 +1531,16 @@ async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict
                     "severity": "WARNING",
                     "message": f"Context \"{context.name}\" has 0 member windows",
                 })
+
+            # Duplicate window names within the same context
+            from collections import Counter
+            name_counts = Counter(w.name for w in member_windows)
+            for wname, count in name_counts.items():
+                if count > 1:
+                    issues.append({
+                        "severity": "WARNING",
+                        "message": f"Duplicate: {count}x \"{wname}\" in \"{context.name}\" — run: cw merge {context.name}/{wname}",
+                    })
 
             for window in member_windows:
                 db_window_count += 1
