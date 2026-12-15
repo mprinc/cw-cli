@@ -170,7 +170,7 @@ class CWMenuBarApp(rumps.App):
         """Focus an open iTerm window."""
         target = getattr(sender, "representedObject", None) or sender.title
         if "/" in target:
-            _send_to_daemon("focus", {"context_window": target})
+            _send_to_daemon("focus", {"name": target})
 
     def _open_window(self, sender):
         """Open a closed window."""

@@ -2493,16 +2493,27 @@ async def _restore_window(
     except Exception:
         pass
 
-    # Set window geometry if saved
-    if window.frame_x is not None and window.frame_width is not None:
-        try:
-            frame = iterm2.Frame(
-                iterm2.Point(window.frame_x, window.frame_y),
-                iterm2.Size(window.frame_width, window.frame_height),
-            )
-            await new_window.async_set_frame(frame)
-        except Exception:
-            logger.exception("Failed to set window geometry — using default position")
+    # Maximize window (fill entire screen, not fullscreen mode)
+    try:
+        import subprocess as _sp
+        result = _sp.run(
+            ["osascript", "-e", 'tell application "Finder" to get bounds of window of desktop'],
+            capture_output=True, text=True, timeout=3,
+        )
+        if result.returncode == 0:
+            # bounds = "x1, y1, x2, y2"
+            parts = [int(x.strip()) for x in result.stdout.strip().split(",")]
+            screen_w, screen_h = parts[2] - parts[0], parts[3] - parts[1]
+        else:
+            screen_w, screen_h = 1920, 1080
+        # Menu bar is ~25px, leave a small margin
+        frame = iterm2.Frame(
+            iterm2.Point(0, 25),
+            iterm2.Size(screen_w, screen_h - 25),
+        )
+        await new_window.async_set_frame(frame)
+    except Exception:
+        logger.debug("Failed to maximize window — using default size")
 
     return new_window
 
