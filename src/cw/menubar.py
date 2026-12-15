@@ -60,11 +60,11 @@ def _send_to_daemon(command: str, args: dict | None = None) -> dict | None:
 
 
 def _notify(title: str, message: str, sound: str = "default"):
-    """Show a macOS notification."""
-    subprocess.run([
-        "osascript", "-e",
-        f'display notification "{message}" with title "{title}" sound name "{sound}"',
-    ], capture_output=True)
+    """Show a macOS notification via rumps (no Script Editor popup)."""
+    try:
+        rumps.notification(title, "", message, sound=sound)
+    except Exception:
+        pass
 
 
 # ─── Menu Bar App ─────────────────────────────────────────────────
