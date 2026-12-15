@@ -89,11 +89,9 @@ class CWMenuBarApp(rumps.App):
         if icon:
             self.title = None
 
-        # Notification preferences (persisted in memory)
-        self._notify_open = True
-        self._notify_close = True
-        self._notify_problem = True
-        self._notify_resolved = True
+        # Notification preferences (persisted in config.json)
+        self._load_notification_prefs()
+
 
         # Previous state for change detection
         self._prev_issues = set()
@@ -105,6 +103,41 @@ class CWMenuBarApp(rumps.App):
         # Start background refresh
         self._timer = rumps.Timer(self._refresh, 10)
         self._timer.start()
+
+    def _load_notification_prefs(self):
+        """Load notification preferences from config.json."""
+        from cw.constants import CONFIG_PATH
+        self._notify_open = True
+        self._notify_close = True
+        self._notify_problem = True
+        self._notify_resolved = True
+        try:
+            if CONFIG_PATH.exists():
+                config = json.loads(CONFIG_PATH.read_text())
+                prefs = config.get("menu_notifications", {})
+                self._notify_open = prefs.get("open", True)
+                self._notify_close = prefs.get("close", True)
+                self._notify_problem = prefs.get("problem", True)
+                self._notify_resolved = prefs.get("resolved", True)
+        except Exception:
+            pass
+
+    def _save_notification_prefs(self):
+        """Save notification preferences to config.json."""
+        from cw.constants import CONFIG_PATH
+        try:
+            config = {}
+            if CONFIG_PATH.exists():
+                config = json.loads(CONFIG_PATH.read_text())
+            config["menu_notifications"] = {
+                "open": self._notify_open,
+                "close": self._notify_close,
+                "problem": self._notify_problem,
+                "resolved": self._notify_resolved,
+            }
+            CONFIG_PATH.write_text(json.dumps(config, indent=2, ensure_ascii=False))
+        except Exception:
+            pass
 
     def _make_header(self):
         """Create header menu item with CW logo."""
@@ -164,18 +197,22 @@ class CWMenuBarApp(rumps.App):
     def _toggle_notify_open(self, sender):
         self._notify_open = not self._notify_open
         sender.state = self._notify_open
+        self._save_notification_prefs()
 
     def _toggle_notify_close(self, sender):
         self._notify_close = not self._notify_close
         sender.state = self._notify_close
+        self._save_notification_prefs()
 
     def _toggle_notify_problem(self, sender):
         self._notify_problem = not self._notify_problem
         sender.state = self._notify_problem
+        self._save_notification_prefs()
 
     def _toggle_notify_resolved(self, sender):
         self._notify_resolved = not self._notify_resolved
         sender.state = self._notify_resolved
+        self._save_notification_prefs()
 
     # ─── Focus window action ────────────────────────────────────
 

@@ -134,6 +134,32 @@ async def main(connection: iterm2.Connection) -> None:
     except Exception:
         logger.exception("Failed to set HISTFILE on existing sessions")
 
+    # Auto-start menu bar app if not already running
+    try:
+        import subprocess as _sp
+        from cw.constants import CW_HOME
+        pid_file = CW_HOME / "menubar.pid"
+        menu_running = False
+        if pid_file.exists():
+            try:
+                pid = int(pid_file.read_text().strip())
+                os.kill(pid, 0)
+                menu_running = True
+            except (ValueError, OSError):
+                pid_file.unlink(missing_ok=True)
+        if not menu_running:
+            menu_app = Path(__file__).parent.parent.parent / "CW Menu.app"
+            if menu_app.exists():
+                cmd = [str(menu_app / "Contents" / "MacOS" / "CW Menu")]
+            else:
+                import sys as _sys
+                cmd = [_sys.executable, "-m", "cw.menubar"]
+            proc = _sp.Popen(cmd, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, start_new_session=True)
+            pid_file.write_text(str(proc.pid))
+            logger.info("Auto-started CW Menu (PID %d)", proc.pid)
+    except Exception:
+        logger.debug("Failed to auto-start CW Menu")
+
     # Start all concurrent tasks
     await asyncio.gather(
         _monitor_layout_changes(connection, app, database),
