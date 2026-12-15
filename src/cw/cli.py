@@ -1505,38 +1505,38 @@ def cmd_search(query: str, depth: str, match_type: str):
 
     # Render
     for ctx_name, ctx_group in grouped.items():
-        click.echo(click.style(ctx_name, fg="yellow", bold=True))
+        click.echo(click.style(f"📂 {ctx_name}", fg="yellow", bold=True))
 
         if "__context__" in ctx_group:
             for m in ctx_group["__context__"]:
-                click.echo(f"  matched: {m['text']}")
+                click.echo(f"  🎯 {m['text']}")
 
         for win_name, win_group in ctx_group.items():
             if win_name == "__context__" or not isinstance(win_group, dict):
                 continue
-            click.echo(f"  \u2514\u2500\u2500 {click.style(win_name, fg='yellow')}")
+            click.echo(f"  └── 🪟 {click.style(win_name, fg='yellow')}")
 
             if "__window__" in win_group:
                 for m in win_group["__window__"]:
-                    click.echo(f"        matched: {m['text']}")
+                    click.echo(f"        🎯 {m['text']}")
 
             for tab_name, tab_group in win_group.items():
                 if tab_name == "__window__" or not isinstance(tab_group, dict):
                     continue
-                click.echo(f"        \u2514\u2500\u2500 {click.style('[tab] ' + tab_name, fg='blue')}")
+                click.echo(f"        └── 📑 {click.style(tab_name, fg='blue')}")
 
                 if "__tab__" in tab_group:
                     for m in tab_group["__tab__"]:
-                        click.echo(f"              matched: {m['text']}")
+                        click.echo(f"              🎯 {m['text']}")
 
                 for pane_name, pane_matches in tab_group.items():
                     if pane_name == "__tab__" or not isinstance(pane_matches, list):
                         continue
-                    click.echo(f"              \u2514\u2500\u2500 {click.style('[pane] ' + pane_name, fg='green')}")
+                    click.echo(f"              └── ⊞ {click.style(pane_name, fg='green')}")
                     for m in pane_matches:
                         line_info = f":{m['line']}" if m.get("line") else ""
-                        label = f"[{m['level']}{line_info}]"
-                        click.echo(f"                    \u2514\u2500\u2500 {label} {m['text']}")
+                        icon = "📜" if m["level"] == "history" else "📄"
+                        click.echo(f"                    └── {icon} {line_info}  {m['text']}")
 
     click.echo()
 
