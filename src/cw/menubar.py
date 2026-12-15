@@ -74,7 +74,7 @@ class CWMenuBarApp(rumps.App):
 
     def __init__(self):
         super().__init__(
-            "CW",
+            "",
             icon=ICON_PATH if Path(ICON_PATH).exists() else None,
             template=True,
         )
@@ -207,7 +207,7 @@ class CWMenuBarApp(rumps.App):
         self.menu.add(rumps.MenuItem("⚠️ Daemon не ради", callback=None))
         self.menu.add(rumps.separator)
         self.menu.add(rumps.MenuItem("Угаси CW Menu", callback=self._quit))
-        self.title = "CW ⚠️"
+        self.title = ""
 
     def _update_menu(self, contexts: list[dict], issues: list[dict]):
         """Update menu with current context/window state."""
@@ -220,11 +220,11 @@ class CWMenuBarApp(rumps.App):
         warnings = [i for i in issues if i["severity"] in ("WARNING", "HIGH")]
 
         if errors:
-            self.title = "CW"  # rumps template icon handles coloring
+            self.title = ""  # rumps template icon handles coloring
         elif warnings:
-            self.title = "CW"
+            self.title = ""
         else:
-            self.title = "CW"
+            self.title = ""
 
         # Status summary
         status_icon = ICON_ERROR if errors else (ICON_WARN if warnings else ICON_OK)
