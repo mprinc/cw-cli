@@ -1614,6 +1614,7 @@ def cmd_health(fix: bool):
 # ─── cw menu ──────────────────────────────────────────────────────
 
 _MENU_PID_FILE = CW_HOME / "menubar.pid"
+_MENU_APP_PATH = Path(__file__).parent.parent.parent / "CW Menu.app"
 
 
 @main.group("menu")
@@ -1648,7 +1649,7 @@ def cmd_menu_show():
     # Launch in background
     import os
     proc = _sp.Popen(
-        [sys.executable, "-m", "cw.menubar"],
+        [str(_MENU_APP_PATH / "Contents" / "MacOS" / "CW Menu")] if _MENU_APP_PATH.exists() else [sys.executable, "-m", "cw.menubar"],
         stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
         start_new_session=True,
     )
@@ -1714,7 +1715,7 @@ def cmd_menu_restart():
 
     # Start
     proc = _sp.Popen(
-        [sys.executable, "-m", "cw.menubar"],
+        [str(_MENU_APP_PATH / "Contents" / "MacOS" / "CW Menu")] if _MENU_APP_PATH.exists() else [sys.executable, "-m", "cw.menubar"],
         stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
         start_new_session=True,
     )

@@ -1,0 +1,2 @@
+#!/bin/bash
+exec "/Users/mprinc/data/development/projects-zontik/CLI-extensions/Contextual-Walker/.venv/bin/python3" -m cw.menubar
