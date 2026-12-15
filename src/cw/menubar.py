@@ -110,7 +110,7 @@ class CWMenuBarApp(rumps.App):
         self.menu.clear()
 
         # Header
-        self.menu.add(rumps.MenuItem("CW — Contextual Walker", callback=None))
+        self.menu.add(rumps.MenuItem("🚶 CW — Contextual Walker", callback=None))
         self.menu.add(rumps.separator)
 
         # Windows section
@@ -208,7 +208,7 @@ class CWMenuBarApp(rumps.App):
     def _update_menu_offline(self):
         """Show offline status."""
         self.menu.clear()
-        self.menu.add(rumps.MenuItem("CW — Contextual Walker", callback=None))
+        self.menu.add(rumps.MenuItem("🚶 CW — Contextual Walker", callback=None))
         self.menu.add(rumps.separator)
         self.menu.add(rumps.MenuItem("⚠️ Daemon не ради", callback=None))
         self.menu.add(rumps.separator)
@@ -218,7 +218,7 @@ class CWMenuBarApp(rumps.App):
     def _update_menu(self, contexts: list[dict], issues: list[dict]):
         """Update menu with current context/window state."""
         self.menu.clear()
-        self.menu.add(rumps.MenuItem("CW — Contextual Walker", callback=None))
+        self.menu.add(rumps.MenuItem("🚶 CW — Contextual Walker", callback=None))
         self.menu.add(rumps.separator)
 
         # Count issues by severity
