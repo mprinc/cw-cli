@@ -1373,6 +1373,89 @@ def cmd_health(fix: bool):
         click.echo("Run `cw health --fix` to attempt auto-repair.")
 
 
+# ─── cw menu ──────────────────────────────────────────────────────
+
+_MENU_PID_FILE = CW_HOME / "menubar.pid"
+
+
+@main.group("menu")
+def cmd_menu():
+    """CW Menu Bar — system tray status app.
+
+    \b
+    Examples:
+      cw menu show       Start the menu bar app
+      cw menu hide       Stop the menu bar app
+      cw menu status     Check if running
+    """
+    pass
+
+
+@cmd_menu.command("show")
+def cmd_menu_show():
+    """Start the CW menu bar app (runs in background)."""
+    import subprocess as _sp
+
+    # Check if already running
+    if _MENU_PID_FILE.exists():
+        try:
+            pid = int(_MENU_PID_FILE.read_text().strip())
+            import os
+            os.kill(pid, 0)  # check if alive
+            click.echo("CW Menu is already running.")
+            return
+        except (ValueError, OSError):
+            _MENU_PID_FILE.unlink(missing_ok=True)
+
+    # Launch in background
+    import os
+    proc = _sp.Popen(
+        [sys.executable, "-m", "cw.menubar"],
+        stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
+        start_new_session=True,
+    )
+    _MENU_PID_FILE.write_text(str(proc.pid))
+    click.echo(f"✓ CW Menu started (PID {proc.pid})")
+
+
+@cmd_menu.command("hide")
+def cmd_menu_hide():
+    """Stop the CW menu bar app."""
+    import os
+    import signal
+
+    if not _MENU_PID_FILE.exists():
+        click.echo("CW Menu is not running.")
+        return
+
+    try:
+        pid = int(_MENU_PID_FILE.read_text().strip())
+        os.kill(pid, signal.SIGTERM)
+        click.echo(f"✓ CW Menu stopped (PID {pid})")
+    except (ValueError, OSError) as e:
+        click.echo(f"CW Menu process not found: {e}")
+    finally:
+        _MENU_PID_FILE.unlink(missing_ok=True)
+
+
+@cmd_menu.command("status")
+def cmd_menu_status():
+    """Check if the CW menu bar app is running."""
+    import os
+
+    if not _MENU_PID_FILE.exists():
+        click.echo("CW Menu is not running.")
+        return
+
+    try:
+        pid = int(_MENU_PID_FILE.read_text().strip())
+        os.kill(pid, 0)
+        click.echo(f"✓ CW Menu is running (PID {pid})")
+    except (ValueError, OSError):
+        _MENU_PID_FILE.unlink(missing_ok=True)
+        click.echo("CW Menu is not running (stale PID file removed).")
+
+
 # ─── Helpers ───────────────────────────────────────────────────────
 
 def _format_timestamp(iso_timestamp: str) -> str:

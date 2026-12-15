@@ -28,7 +28,6 @@ dev = [
 # CLI entry point — `cw` command
 [project.scripts]
 cw = "cw.cli:main"
-cw-menu = "cw.menubar:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
