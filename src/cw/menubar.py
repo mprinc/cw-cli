@@ -78,11 +78,15 @@ class CWMenuBarApp(rumps.App):
     """CW system tray application."""
 
     def __init__(self):
+        icon = ICON_PATH if Path(ICON_PATH).exists() else None
         super().__init__(
-            "",
-            icon=ICON_PATH if Path(ICON_PATH).exists() else None,
+            "CW",
+            icon=icon,
             template=True,
         )
+        # Hide title text when icon is loaded (show only icon)
+        if icon:
+            self.title = None
 
         # Notification preferences (persisted in memory)
         self._notify_open = True
@@ -209,7 +213,7 @@ class CWMenuBarApp(rumps.App):
         self.menu.add(rumps.MenuItem("⚠️ Daemon не ради", callback=None))
         self.menu.add(rumps.separator)
         self.menu.add(rumps.MenuItem("Угаси CW Menu", callback=self._quit))
-        self.title = ""
+        self.title = None
 
     def _update_menu(self, contexts: list[dict], issues: list[dict]):
         """Update menu with current context/window state."""
@@ -222,11 +226,11 @@ class CWMenuBarApp(rumps.App):
         warnings = [i for i in issues if i["severity"] in ("WARNING", "HIGH")]
 
         if errors:
-            self.title = ""  # rumps template icon handles coloring
+            self.title = None  # rumps template icon handles coloring
         elif warnings:
-            self.title = ""
+            self.title = None
         else:
-            self.title = ""
+            self.title = None
 
         # Status summary
         status_icon = ICON_ERROR if errors else (ICON_WARN if warnings else ICON_OK)
