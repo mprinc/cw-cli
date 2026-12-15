@@ -313,6 +313,16 @@ async def reconcile(
                         except Exception:
                             pass
 
+        # Maximize fallback-matched windows (may be tiny after restart)
+        if state.get("_saved_fonts") is not None:  # was fallback-matched
+            iterm_window_obj = app.get_window_by_id(iterm_id)
+            if iterm_window_obj:
+                from cw.daemon import _maximize_window
+                try:
+                    await _maximize_window(iterm_window_obj)
+                except Exception:
+                    pass
+
         if not cw_window.is_open:
             result.windows_marked_open += 1
         result.windows_updated += 1

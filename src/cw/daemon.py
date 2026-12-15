@@ -1911,6 +1911,16 @@ async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict
                         "message": f"Window \"{window.name}\" in \"{context.name}\" has 0 tabs — NO snapshot data available",
                     })
 
+        # ─── D) Maximize all open windows (--fix only) ─────────
+        if do_fix:
+            for iterm_window in iterm_windows_list:
+                try:
+                    await _maximize_window(iterm_window)
+                except Exception:
+                    pass
+            if iterm_windows_list:
+                repairs.append(f"Maximized {len(iterm_windows_list)} window(s)")
+
         return {
             "ok": True,
             "data": {
@@ -2626,6 +2636,28 @@ async def _cmd_focus_title(args: dict, app: iterm2.App, database: CwDatabase) ->
 
 # ─── Window restore helper ────────────────────────────────────────
 
+async def _maximize_window(iterm_window: iterm2.Window) -> None:
+    """Maximize an iTerm window to fill the screen (not fullscreen mode)."""
+    try:
+        import subprocess as _sp
+        result = _sp.run(
+            ["osascript", "-e", 'tell application "Finder" to get bounds of window of desktop'],
+            capture_output=True, text=True, timeout=3,
+        )
+        if result.returncode == 0:
+            parts = [int(x.strip()) for x in result.stdout.strip().split(",")]
+            screen_w, screen_h = parts[2] - parts[0], parts[3] - parts[1]
+        else:
+            screen_w, screen_h = 1920, 1080
+        frame = iterm2.Frame(
+            iterm2.Point(0, 25),
+            iterm2.Size(screen_w, screen_h - 25),
+        )
+        await iterm_window.async_set_frame(frame)
+    except Exception:
+        pass
+
+
 async def _restore_window(
     app: iterm2.App,
     window: "from cw.models import Window",
@@ -2754,26 +2786,7 @@ async def _restore_window(
         pass
 
     # Maximize window (fill entire screen, not fullscreen mode)
-    try:
-        import subprocess as _sp
-        result = _sp.run(
-            ["osascript", "-e", 'tell application "Finder" to get bounds of window of desktop'],
-            capture_output=True, text=True, timeout=3,
-        )
-        if result.returncode == 0:
-            # bounds = "x1, y1, x2, y2"
-            parts = [int(x.strip()) for x in result.stdout.strip().split(",")]
-            screen_w, screen_h = parts[2] - parts[0], parts[3] - parts[1]
-        else:
-            screen_w, screen_h = 1920, 1080
-        # Menu bar is ~25px, leave a small margin
-        frame = iterm2.Frame(
-            iterm2.Point(0, 25),
-            iterm2.Size(screen_w, screen_h - 25),
-        )
-        await new_window.async_set_frame(frame)
-    except Exception:
-        logger.debug("Failed to maximize window — using default size")
+    await _maximize_window(new_window)
 
     return new_window
 
