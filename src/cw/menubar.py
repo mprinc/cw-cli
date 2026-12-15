@@ -245,7 +245,12 @@ class CWMenuBarApp(rumps.App):
         # ── Windows section ──
         windows_header = rumps.MenuItem("🪟 Прозори")
 
-        for ctx in contexts:
+        # Sort by name, split into open (OPEN/PARTIAL) and closed
+        sorted_contexts = sorted(contexts, key=lambda c: c["name"].lower())
+        open_contexts = [c for c in sorted_contexts if c["status"] in ("OPEN", "PARTIAL")]
+        closed_contexts = [c for c in sorted_contexts if c["status"] == "CLOSED"]
+
+        for ctx in open_contexts:
             status = ctx["status"]
             icon = {"OPEN": ICON_OPEN, "PARTIAL": ICON_PARTIAL, "CLOSED": ICON_CLOSED}.get(status, "?")
             ctx_item = rumps.MenuItem(
@@ -291,6 +296,47 @@ class CWMenuBarApp(rumps.App):
                         win_item = rumps.MenuItem(win_label,
                             callback=self._focus_window if win["is_open"] else None)
                     win_item.representedObject = f"{ctx['name']}/{win['name']}"
+                    ctx_item.add(win_item)
+
+            windows_header.add(ctx_item)
+
+        if open_contexts and closed_contexts:
+            windows_header.add(rumps.separator)
+
+        for ctx in closed_contexts:
+            status = ctx["status"]
+            icon = {"OPEN": ICON_OPEN, "PARTIAL": ICON_PARTIAL, "CLOSED": ICON_CLOSED}.get(status, "?")
+            ctx_item = rumps.MenuItem(
+                f"{icon} {ctx['name']}  ({ctx['open_windows']}/{ctx['total_windows']})",
+                callback=None,
+            )
+
+            win_resp = _send_to_daemon("windows_live", {"context_name": ctx["name"]})
+            if win_resp and win_resp.get("ok"):
+                for win in win_resp["data"].get("windows", []):
+                    win_icon = ICON_OPEN if win["is_open"] else ICON_CLOSED
+                    win_issues = [
+                        i for i in issues
+                        if win["name"] in i.get("message", "")
+                        and ctx["name"] in i.get("message", "")
+                    ]
+                    win_errors = [i for i in win_issues if i["severity"] == "ERROR"]
+                    win_warns = [i for i in win_issues if i["severity"] in ("WARNING", "HIGH")]
+                    if win_errors:
+                        win_icon = ICON_ERROR
+                    elif win_warns:
+                        win_icon = ICON_WARN
+
+                    win_label = f"  {win_icon} {win['name']}"
+                    if win_issues:
+                        win_item = rumps.MenuItem(win_label, callback=None)
+                        for wi in win_issues:
+                            sev_icon = ICON_ERROR if wi["severity"] == "ERROR" else ICON_WARN
+                            msg = wi["message"].replace(f'"{win["name"]}"', "").replace(f'"{ctx["name"]}"', "").strip()
+                            msg = msg.replace(" in  ", "").replace("Window  ", "").strip()
+                            win_item.add(rumps.MenuItem(f"    {sev_icon} {msg}", callback=None))
+                    else:
+                        win_item = rumps.MenuItem(win_label, callback=None)
                     ctx_item.add(win_item)
 
             windows_header.add(ctx_item)
