@@ -61,8 +61,15 @@ def _send_to_daemon(command: str, args: dict | None = None) -> dict | None:
 
 
 def _notify(title: str, message: str, sound: str = "default", action: str = "cw health"):
-    """Show a macOS notification. Click 'Show' runs action in iTerm."""
+    """Show a macOS notification with CW icon. Click 'Show' runs action in iTerm."""
     try:
+        # Set app icon for notifications
+        import AppKit
+        logo = Path(LOGO_COLOR_PATH)
+        if logo.exists():
+            ns_image = AppKit.NSImage.alloc().initByReferencingFile_(str(logo))
+            app = AppKit.NSApplication.sharedApplication()
+            app.setApplicationIconImage_(ns_image)
         rumps.notification(
             title, "", message,
             sound=sound,
