@@ -230,6 +230,16 @@ class CWMenuBarApp(rumps.App):
         status_icon = ICON_ERROR if errors else (ICON_WARN if warnings else ICON_OK)
         summary = f"{status_icon} {len(errors)} грешака, {len(warnings)} упозорења"
         self.menu.add(rumps.MenuItem(summary, callback=None))
+
+        # ── Problems section (if any) ──
+        if errors or warnings:
+            problems_header = rumps.MenuItem(f"⚡ Проблеми ({len(errors) + len(warnings)})")
+            for issue in errors:
+                problems_header.add(rumps.MenuItem(f"  {ICON_ERROR} {issue['message']}", callback=None))
+            for issue in warnings:
+                problems_header.add(rumps.MenuItem(f"  {ICON_WARN} {issue['message']}", callback=None))
+            self.menu.add(problems_header)
+
         self.menu.add(rumps.separator)
 
         # ── Windows section ──
@@ -248,20 +258,39 @@ class CWMenuBarApp(rumps.App):
             if win_resp and win_resp.get("ok"):
                 for win in win_resp["data"].get("windows", []):
                     win_icon = ICON_OPEN if win["is_open"] else ICON_CLOSED
-                    # Check if this window has issues
-                    win_has_error = any(
-                        i["severity"] == "ERROR" and win["name"] in i["message"]
-                        for i in issues
-                    )
-                    if win_has_error:
+                    # Check if this window has issues and collect them
+                    win_issues = [
+                        i for i in issues
+                        if win["name"] in i.get("message", "")
+                        and ctx["name"] in i.get("message", "")
+                    ]
+                    win_errors = [i for i in win_issues if i["severity"] == "ERROR"]
+                    win_warns = [i for i in win_issues if i["severity"] in ("WARNING", "HIGH")]
+                    if win_errors:
                         win_icon = ICON_ERROR
+                    elif win_warns:
+                        win_icon = ICON_WARN
 
-                    win_item = rumps.MenuItem(
-                        f"  {win_icon} {win['name']}",
-                        callback=self._focus_window if win["is_open"] else None,
-                    )
-                    # Store target for focus
-                    win_item.title = f"{ctx['name']}/{win['name']}"
+                    win_label = f"  {win_icon} {win['name']}"
+                    if win_issues:
+                        # Window with issues — show as submenu with details
+                        win_item = rumps.MenuItem(win_label, callback=None)
+                        if win["is_open"]:
+                            focus_item = rumps.MenuItem("▶ Фокусирај", callback=self._focus_window)
+                            focus_item.title = f"{ctx['name']}/{win['name']}"
+                            win_item.add(focus_item)
+                        for wi in win_issues:
+                            sev_icon = ICON_ERROR if wi["severity"] == "ERROR" else ICON_WARN
+                            # Extract just the problem description
+                            msg = wi["message"]
+                            # Remove redundant context/window name from message
+                            msg = msg.replace(f'"{win["name"]}"', "").replace(f'"{ctx["name"]}"', "").strip()
+                            msg = msg.replace(" in  ", "").replace("Window  ", "").strip()
+                            win_item.add(rumps.MenuItem(f"    {sev_icon} {msg}", callback=None))
+                    else:
+                        win_item = rumps.MenuItem(win_label,
+                            callback=self._focus_window if win["is_open"] else None)
+                    win_item.representedObject = f"{ctx['name']}/{win['name']}"
                     ctx_item.add(win_item)
 
             windows_header.add(ctx_item)
@@ -348,9 +377,24 @@ class CWMenuBarApp(rumps.App):
         resp = _send_to_daemon("health", {"fix": True})
         if resp and resp.get("ok"):
             data = resp["data"]
-            n_issues = data["summary"]["total_issues"]
-            n_fixed = data["summary"]["fixed"]
-            _notify("CW Health", f"{n_issues} проблема, {n_fixed} поправљено")
+            issues = data.get("issues", [])
+            repairs = data.get("repairs", [])
+            n_issues = len(issues)
+            n_fixed = len(repairs)
+
+            # Build detailed message
+            lines = []
+            if n_fixed:
+                lines.append(f"Поправљено: {n_fixed}")
+            if n_issues:
+                lines.append(f"Преосталих: {n_issues}")
+                for i in issues[:3]:
+                    lines.append(f"  • {i['message'][:60]}")
+                if n_issues > 3:
+                    lines.append(f"  ... и још {n_issues - 3}")
+
+            msg = "\n".join(lines) if lines else "Све у реду!"
+            _notify("CW Health", msg)
             self._refresh(None)
         else:
             _notify("CW Health", "Грешка при провјери здравља", "Basso")
