@@ -365,11 +365,14 @@ async def _do_checkpoint(
     database: CwDatabase,
 ) -> None:
     """
-    Perform a full checkpoint: re-read all tracked windows from iTerm.
+    Perform a full checkpoint: sync tracked windows + ensure HISTFILE health.
 
     @param app: iTerm2 App singleton.
     @param database: CW database instance.
     """
+    app = await iterm2.async_get_app(app.connection)
+
+    # 1. Sync all tracked windows
     active_mappings = database.get_all_active_mappings("window")
     for mapping in active_mappings:
         iterm_window = app.get_window_by_id(mapping.iterm_id)
@@ -384,6 +387,28 @@ async def _do_checkpoint(
                 fullscreen=window_state["fullscreen"],
             )
             database.sync_window_layout(mapping.cw_id, window_state["tabs"])
+
+    # 2. Ensure every session has HISTFILE + try to pair untracked windows
+    tracked_iterm_ids = {m.iterm_id for m in active_mappings}
+    for iterm_window in app.terminal_windows:
+        # Auto-pair untracked windows
+        if iterm_window.window_id not in tracked_iterm_ids:
+            cw_id = database.get_cw_id_for_iterm(iterm_window.window_id)
+            if not cw_id:
+                try:
+                    result = await _try_pair_window(iterm_window, app, database)
+                    if result:
+                        logger.info("Checkpoint: auto-paired to %s/%s", result[0], result[1])
+                except Exception:
+                    pass
+
+        # Ensure every session has HISTFILE
+        for tab in iterm_window.tabs:
+            for session in tab.sessions:
+                cw_pane_id = database.get_cw_id_for_iterm(session.session_id)
+                if not cw_pane_id:
+                    await _setup_session_histfile(app, database, session.session_id)
+
     if active_mappings:
         logger.info("Checkpoint: synced %d window(s)", len(active_mappings))
 
@@ -1257,6 +1282,43 @@ async def _cmd_rename(args: dict, app: iterm2.App, database: CwDatabase) -> dict
     return {"ok": True}
 
 
+async def _try_pair_window(
+    iterm_window: iterm2.Window,
+    app: iterm2.App,
+    database: CwDatabase,
+) -> tuple[str, str] | None:
+    """
+    Try to pair an untracked iTerm window to a CW DB window.
+
+    Shared logic used by reconciliation, checkpoint, and health --fix.
+    Returns (context_name, window_name) if paired, else None.
+    """
+    from cw.reconciler import _fallback_match_window, _set_window_cw_vars_reconcile
+
+    match = await _fallback_match_window(iterm_window, database, app)
+    if not match:
+        return None
+
+    cw_window_id, cw_context_id = match
+    database.set_mapping(cw_window_id, iterm_window.window_id, "window")
+    database.update_window_state(cw_window_id, is_open=True)
+    cw_win = database.get_window_by_id(cw_window_id)
+    ctx = database.get_context_by_id(cw_context_id)
+    if cw_win and ctx:
+        try:
+            await _set_window_cw_vars_reconcile(
+                iterm_window, cw_context_id, cw_window_id,
+                ctx.name, cw_win.name,
+            )
+        except Exception:
+            pass
+        # Sync layout
+        window_state = await read_iterm_window_state(iterm_window)
+        database.sync_window_layout(cw_window_id, window_state["tabs"])
+        return ctx.name, cw_win.name
+    return None
+
+
 async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
     """
     Diagnostic health check: pairing, DB integrity, snapshot health.
@@ -1305,22 +1367,9 @@ async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict
 
             # Try auto-pairing
             if do_fix:
-                match = await _fallback_match_window(iterm_window, database, app)
-                if match:
-                    cw_window_id, cw_context_id = match
-                    database.set_mapping(cw_window_id, iterm_window.window_id, "window")
-                    database.update_window_state(cw_window_id, is_open=True)
-                    cw_win = database.get_window_by_id(cw_window_id)
-                    ctx = database.get_context_by_id(cw_context_id)
-                    if cw_win and ctx:
-                        try:
-                            await _set_window_cw_vars_reconcile(
-                                iterm_window, cw_context_id, cw_window_id,
-                                ctx.name, cw_win.name,
-                            )
-                        except Exception:
-                            pass
-                    repairs.append(f"Paired \"{title or iterm_window.window_id}\" -> {ctx.name}/{cw_win.name}" if cw_win and ctx else f"Paired {iterm_window.window_id}")
+                result = await _try_pair_window(iterm_window, app, database)
+                if result:
+                    repairs.append(f"Paired \"{title or iterm_window.window_id}\" -> {result[0]}/{result[1]}")
                     continue  # don't report as issue since fixed
 
             issues.append({"severity": severity, "message": msg})
