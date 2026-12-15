@@ -179,6 +179,48 @@ for c in candidates:
         return
     fi
 
+    # Flag value completions
+    if [[ "$prev" == "--depth" || "$prev" == "-d" ]]; then
+        COMPREPLY=( $(compgen -W "context window tab pane history content" -- "$cur") )
+        return
+    fi
+    if [[ "$prev" == "--match" || "$prev" == "-m" ]]; then
+        COMPREPLY=( $(compgen -W "exact fuzzy regex" -- "$cur") )
+        return
+    fi
+
+    # Flag completions for specific commands
+    if [[ "$cur" == -* ]]; then
+        case "$cmd" in
+            search)
+                COMPREPLY=( $(compgen -W "--depth -d --match -m" -- "$cur") )
+                return
+                ;;
+            health)
+                COMPREPLY=( $(compgen -W "--fix" -- "$cur") )
+                return
+                ;;
+            close|leave)
+                COMPREPLY=( $(compgen -W "--yes -y" -- "$cur") )
+                return
+                ;;
+            windows)
+                COMPREPLY=( $(compgen -W "--all --untracked -v -vv -vvv" -- "$cur") )
+                return
+                ;;
+            menu)
+                COMPREPLY=( $(compgen -W "show hide status restart" -- "$cur") )
+                return
+                ;;
+        esac
+    fi
+
+    # menu subcommands
+    if [[ "$cmd" == "menu" && "$COMP_CWORD" -eq 2 ]]; then
+        COMPREPLY=( $(compgen -W "show hide status restart" -- "$cur") )
+        return
+    fi
+
     if [ "$COMP_CWORD" -eq 2 ]; then
         # First argument after command — context names (or target for go/rename)
         case "$cmd" in
@@ -394,8 +436,35 @@ _cw() {
             completion)
                 _values 'shell' bash zsh fish
                 ;;
+            menu)
+                _values 'subcommand' show hide status restart
+                ;;
         esac
-    elif (( CURRENT == 4 )); then
+    fi
+
+    # Flag completions
+    case "${words[2]}" in
+        search)
+            if [[ "${words[CURRENT-1]}" == (-d|--depth) ]]; then
+                _values 'depth' context window tab pane history content
+            elif [[ "${words[CURRENT-1]}" == (-m|--match) ]]; then
+                _values 'match' exact fuzzy regex
+            elif [[ "${words[CURRENT]}" == -* ]]; then
+                _arguments '--depth[Search depth]:depth:(context window tab pane history content)' '--match[Match type]:match:(exact fuzzy regex)' '-d[Search depth]' '-m[Match type]'
+            fi
+            ;;
+        health)
+            [[ "${words[CURRENT]}" == -* ]] && compadd -- --fix
+            ;;
+        close|leave|delete)
+            [[ "${words[CURRENT]}" == -* ]] && compadd -- --yes -y
+            ;;
+        windows)
+            [[ "${words[CURRENT]}" == -* ]] && compadd -- --all --untracked -v
+            ;;
+    esac
+
+    if (( CURRENT == 4 )); then
         case "${words[2]}" in
             join)
                 # Complete iTerm window titles for second arg
@@ -501,6 +570,21 @@ complete -c cw -n "not __fish_seen_subcommand_from $cw_commands" -a "delete" -d 
 complete -c cw -n "not __fish_seen_subcommand_from $cw_commands" -a "health" -d "Diagnostic check"
 complete -c cw -n "not __fish_seen_subcommand_from $cw_commands" -a "search" -d "Search through CW hierarchy"
 complete -c cw -n "not __fish_seen_subcommand_from $cw_commands" -a "menu" -d "Menu bar app"
+
+# menu subcommands
+complete -c cw -n "__fish_seen_subcommand_from menu" -a "show hide status restart"
+
+# search flags
+complete -c cw -n "__fish_seen_subcommand_from search" -l depth -s d -a "context window tab pane history content" -d "Search depth"
+complete -c cw -n "__fish_seen_subcommand_from search" -l match -s m -a "exact fuzzy regex" -d "Match type"
+
+# health flags
+complete -c cw -n "__fish_seen_subcommand_from health" -l fix -d "Attempt auto-repair"
+
+# close/leave/delete flags
+for cmd in close leave delete
+    complete -c cw -n "__fish_seen_subcommand_from $cmd" -l yes -s y -d "Skip confirmation"
+end
 
 # Context name completions for relevant subcommands
 for cmd in open close delete save history join move merge windows go rename
