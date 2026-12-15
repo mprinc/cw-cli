@@ -1571,6 +1571,34 @@ def cmd_menu_status():
         click.echo("CW Menu is not running (stale PID file removed).")
 
 
+@cmd_menu.command("restart")
+def cmd_menu_restart():
+    """Restart the CW menu bar app."""
+    import os
+    import signal
+    import subprocess as _sp
+    import time
+
+    # Stop if running
+    if _MENU_PID_FILE.exists():
+        try:
+            pid = int(_MENU_PID_FILE.read_text().strip())
+            os.kill(pid, signal.SIGTERM)
+            time.sleep(0.5)
+        except (ValueError, OSError):
+            pass
+        _MENU_PID_FILE.unlink(missing_ok=True)
+
+    # Start
+    proc = _sp.Popen(
+        [sys.executable, "-m", "cw.menubar"],
+        stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
+        start_new_session=True,
+    )
+    _MENU_PID_FILE.write_text(str(proc.pid))
+    click.echo(f"✓ CW Menu restarted (PID {proc.pid})")
+
+
 # ─── Helpers ───────────────────────────────────────────────────────
 
 def _format_timestamp(iso_timestamp: str) -> str:
