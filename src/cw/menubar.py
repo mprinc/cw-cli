@@ -111,7 +111,7 @@ class CWMenuBarApp(rumps.App):
         header = rumps.MenuItem("CW — Contextual Walker", callback=None)
         logo = Path(LOGO_COLOR_PATH)
         if logo.exists():
-            header.set_icon(str(logo), template=False)
+            header.set_icon(str(logo), dimensions=(32, 32), template=False)
         return header
 
     def _build_menu(self):
