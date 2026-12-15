@@ -470,6 +470,16 @@ def cmd_close(name: str | None, yes: bool):
             data = response.get("data", {})
             click.echo(f"✓ Saved and closed \"{data.get('window_name', '?')}\".")
     else:
+        if not yes:
+            if "/" in name:
+                ctx_part, win_part = name.split("/", 1)
+                prompt = f"Close window \"{win_part}\" in Context \"{ctx_part}\"?"
+            else:
+                prompt = f"Close all windows in Context \"{name}\"?"
+            if not click.confirm(prompt):
+                click.echo("Cancelled.")
+                return
+
         response = _daemon_required("close", {"name": name})
         if response.get("ok"):
             closed = response["data"].get("closed_windows", 0)
