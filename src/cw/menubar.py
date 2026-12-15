@@ -23,6 +23,7 @@ from cw.constants import (
 
 ASSETS_DIR = Path(__file__).parent.parent.parent / "assets"
 ICON_PATH = str(ASSETS_DIR / "cw_menubar.png")
+LOGO_COLOR_PATH = str(ASSETS_DIR / "cw_logo_color.png")
 
 # ─── Status icons (emoji for menu items) ──────────────────────────
 
@@ -105,12 +106,20 @@ class CWMenuBarApp(rumps.App):
         self._timer = rumps.Timer(self._refresh, 10)
         self._timer.start()
 
+    def _make_header(self):
+        """Create header menu item with CW logo."""
+        header = rumps.MenuItem("CW — Contextual Walker", callback=None)
+        logo = Path(LOGO_COLOR_PATH)
+        if logo.exists():
+            header.set_icon(str(logo), template=False)
+        return header
+
     def _build_menu(self):
         """Build the menu structure."""
         self.menu.clear()
 
         # Header
-        self.menu.add(rumps.MenuItem("🚶 CW — Contextual Walker", callback=None))
+        self.menu.add(self._make_header())
         self.menu.add(rumps.separator)
 
         # Windows section
@@ -208,7 +217,7 @@ class CWMenuBarApp(rumps.App):
     def _update_menu_offline(self):
         """Show offline status."""
         self.menu.clear()
-        self.menu.add(rumps.MenuItem("🚶 CW — Contextual Walker", callback=None))
+        self.menu.add(self._make_header())
         self.menu.add(rumps.separator)
         self.menu.add(rumps.MenuItem("⚠️ Daemon не ради", callback=None))
         self.menu.add(rumps.separator)
@@ -218,7 +227,7 @@ class CWMenuBarApp(rumps.App):
     def _update_menu(self, contexts: list[dict], issues: list[dict]):
         """Update menu with current context/window state."""
         self.menu.clear()
-        self.menu.add(rumps.MenuItem("🚶 CW — Contextual Walker", callback=None))
+        self.menu.add(self._make_header())
         self.menu.add(rumps.separator)
 
         # Count issues by severity
