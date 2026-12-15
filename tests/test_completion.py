@@ -48,7 +48,7 @@ class TestTransliteration:
         """All CLI commands must appear in completion scripts."""
         commands = [
             "list", "create", "join", "leave", "move", "merge", "open", "close",
-            "save", "history", "history-pane", "status", "windows", "go",
+            "delete", "save", "history", "history-pane", "status", "windows", "go",
             "rename", "current", "refresh", "reload", "backup",
             "restore-backup", "config", "completion", "health", "menu",
         ]

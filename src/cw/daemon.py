@@ -543,6 +543,7 @@ def _get_handler(command: str):
         "move_tab": _cmd_move_tab,
         "health": _cmd_health,
         "merge": _cmd_merge,
+        "delete_context": _cmd_delete_context,
         "_complete_iterm_titles": _cmd_complete_iterm_titles,
     }
     return handlers.get(command)
@@ -1671,6 +1672,61 @@ async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict
     except Exception as exc:
         logger.exception("Health check failed")
         return {"ok": False, "error": f"Health check failed: {exc}"}
+
+
+async def _cmd_delete_context(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
+    """
+    Soft-delete a Context. Closes open windows first.
+
+    @param args: {"name": str, "confirm": bool}
+    """
+    name = args.get("name", "").strip()
+    if not name:
+        return {"ok": False, "error": "Context name is required"}
+
+    context = database.get_context_by_name(name)
+    if not context:
+        return {"ok": False, "error": f"Context '{name}' not found"}
+
+    if not args.get("confirm"):
+        member_windows = [w for w in context.windows if w.is_member]
+        open_windows = [w for w in member_windows if w.is_open]
+        return {
+            "ok": False,
+            "error": "confirm",
+            "data": {
+                "context_name": name,
+                "total_windows": len(member_windows),
+                "open_windows": len(open_windows),
+            },
+        }
+
+    # Close any open windows first
+    for window in context.windows:
+        if window.is_member and window.is_open:
+            iterm_id = database.get_iterm_id_for_cw(window.id)
+            if iterm_id:
+                iterm_window = app.get_window_by_id(iterm_id)
+                if iterm_window:
+                    try:
+                        await iterm_window.async_close(force=True)
+                    except Exception:
+                        pass
+            database.update_window_state(window.id, is_open=False, is_member=False)
+            database.deactivate_mappings_for_cw_id(window.id)
+
+    # Deactivate closed windows too
+    for window in context.windows:
+        if window.is_member:
+            database.update_window_state(window.id, is_member=False)
+            database.deactivate_mappings_for_cw_id(window.id)
+
+    # Soft-delete the context
+    database.save_snapshot(context.id, "before_delete")
+    database.delete_context(context.id)
+
+    logger.info("Deleted context '%s'", name)
+    return {"ok": True, "data": {"context_name": name}}
 
 
 async def _cmd_complete_iterm_titles(args: dict, app: iterm2.App, database: CwDatabase) -> dict:

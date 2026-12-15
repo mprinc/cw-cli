@@ -1371,6 +1371,53 @@ def cmd_completion(shell: str):
     click.echo(generate_completion(shell))
 
 
+# ─── cw delete ─────────────────────────────────────────────────────
+
+@main.command("delete")
+@click.argument("name")
+@click.option("--yes", "-y", is_flag=True, help="Skip confirmation.")
+def cmd_delete(name: str, yes: bool):
+    """
+    Delete a Context (soft-delete, recoverable).
+
+    Closes all open windows first, then marks the Context as deleted.
+    The Context can be recovered from snapshots if needed.
+
+    \b
+    Examples:
+      cw delete OldProject
+      cw delete __cw_e2e_hist_75795 -y
+    """
+    name = _strip_trailing_slash(name) if name else name
+
+    if not yes:
+        response = _daemon_required("delete_context", {"name": name, "confirm": False})
+        if not response.get("ok"):
+            error = response.get("error", "")
+            if error == "confirm":
+                data = response.get("data", {})
+                total = data.get("total_windows", 0)
+                opened = data.get("open_windows", 0)
+                msg = f"Delete Context \"{name}\"?"
+                if opened:
+                    msg += f" ({opened} open window(s) will be closed)"
+                elif total:
+                    msg += f" ({total} window(s))"
+                if not click.confirm(msg):
+                    click.echo("Cancelled.")
+                    return
+            else:
+                click.echo(f"Error: {error}", err=True)
+                sys.exit(1)
+
+    response = _daemon_required("delete_context", {"name": name, "confirm": True})
+    if response.get("ok"):
+        click.echo(f"✓ Context \"{name}\" deleted.")
+    else:
+        click.echo(f"Error: {response.get('error')}", err=True)
+        sys.exit(1)
+
+
 # ─── cw health ─────────────────────────────────────────────────────
 
 @main.command("health")
