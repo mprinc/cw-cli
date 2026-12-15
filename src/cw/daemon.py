@@ -2070,6 +2070,10 @@ async def _cmd_open(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
 
     if restored_count == 0:
         if window_filter:
+            # Check if window exists but was removed from context
+            removed = [w for w in context.windows if w.name == window_filter and not w.is_member]
+            if removed:
+                return {"ok": False, "error": f"Window '{window_filter}' was removed from '{context_name}'. Re-add with: cw join {context_name}/{window_filter}"}
             return {"ok": False, "error": f"No closed window '{window_filter}' found in '{context_name}'"}
         return {"ok": False, "error": f"No closed windows to restore in '{context_name}'"}
 
