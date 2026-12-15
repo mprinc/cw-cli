@@ -1911,16 +1911,6 @@ async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict
                         "message": f"Window \"{window.name}\" in \"{context.name}\" has 0 tabs — NO snapshot data available",
                     })
 
-        # ─── D) Maximize all open windows (--fix only) ─────────
-        if do_fix:
-            for iterm_window in iterm_windows_list:
-                try:
-                    await _maximize_window(iterm_window)
-                except Exception:
-                    pass
-            if iterm_windows_list:
-                repairs.append(f"Maximized {len(iterm_windows_list)} window(s)")
-
         return {
             "ok": True,
             "data": {
@@ -2637,21 +2627,34 @@ async def _cmd_focus_title(args: dict, app: iterm2.App, database: CwDatabase) ->
 # ─── Window restore helper ────────────────────────────────────────
 
 async def _maximize_window(iterm_window: iterm2.Window) -> None:
-    """Maximize an iTerm window to fill the screen (not fullscreen mode)."""
+    """Maximize an iTerm window on its CURRENT screen (not fullscreen mode).
+
+    Reads the window's current position to determine which screen it's on,
+    then maximizes to that screen's bounds. Never moves between screens.
+    """
     try:
-        import subprocess as _sp
-        result = _sp.run(
-            ["osascript", "-e", 'tell application "Finder" to get bounds of window of desktop'],
-            capture_output=True, text=True, timeout=3,
-        )
-        if result.returncode == 0:
-            parts = [int(x.strip()) for x in result.stdout.strip().split(",")]
-            screen_w, screen_h = parts[2] - parts[0], parts[3] - parts[1]
-        else:
-            screen_w, screen_h = 1920, 1080
+        # Get current window frame to know which screen it's on
+        current_frame = await iterm_window.async_get_frame()
+        win_cx = current_frame.origin.x + current_frame.size.width / 2
+        win_cy = current_frame.origin.y + current_frame.size.height / 2
+
+        # Get all screen bounds via AppKit
+        import AppKit
+        screens = AppKit.NSScreen.screens()
+        best_screen = None
+        for screen in screens:
+            sf = screen.frame()
+            if sf.origin.x <= win_cx <= sf.origin.x + sf.size.width and \
+               sf.origin.y <= win_cy <= sf.origin.y + sf.size.height:
+                best_screen = screen
+                break
+        if not best_screen:
+            best_screen = AppKit.NSScreen.mainScreen()
+
+        sf = best_screen.visibleFrame()  # excludes menu bar and dock
         frame = iterm2.Frame(
-            iterm2.Point(0, 25),
-            iterm2.Size(screen_w, screen_h - 25),
+            iterm2.Point(sf.origin.x, sf.origin.y),
+            iterm2.Size(sf.size.width, sf.size.height),
         )
         await iterm_window.async_set_frame(frame)
     except Exception:
