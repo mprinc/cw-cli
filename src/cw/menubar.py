@@ -167,19 +167,16 @@ class CWMenuBarApp(rumps.App):
     # ─── Focus window action ────────────────────────────────────
 
     def _focus_window(self, sender):
-        """Focus an iTerm window by context/window name."""
-        target = sender.title
-        # Strip status icon prefix
-        for prefix in (ICON_OK, ICON_WARN, ICON_ERROR, ICON_OPEN, ICON_CLOSED, ICON_PARTIAL, ICON_UNPAIRED, " "):
-            target = target.lstrip(prefix)
-        target = target.strip()
-
-        # Parse "Context / Window" or just context name
-        if " / " in target:
-            ctx_name, win_name = target.split(" / ", 1)
-            _send_to_daemon("focus", {"context_window": f"{ctx_name}/{win_name}"})
-        elif "/" in target:
+        """Focus an open iTerm window."""
+        target = getattr(sender, "representedObject", None) or sender.title
+        if "/" in target:
             _send_to_daemon("focus", {"context_window": target})
+
+    def _open_window(self, sender):
+        """Open a closed window."""
+        target = getattr(sender, "representedObject", None) or sender.title
+        if "/" in target:
+            _send_to_daemon("open", {"name": target})
 
     # ─── Refresh ─────────────────────────────────────────────────
 
@@ -286,9 +283,11 @@ class CWMenuBarApp(rumps.App):
                         # Window with issues — show as submenu with details
                         win_item = rumps.MenuItem(win_label, callback=None)
                         if win["is_open"]:
-                            focus_item = rumps.MenuItem("▶ Фокусирај", callback=self._focus_window)
-                            focus_item.title = f"{ctx['name']}/{win['name']}"
-                            win_item.add(focus_item)
+                            action_item = rumps.MenuItem("▶ Фокусирај", callback=self._focus_window)
+                        else:
+                            action_item = rumps.MenuItem("▶ Отвори", callback=self._open_window)
+                        action_item.representedObject = f"{ctx['name']}/{win['name']}"
+                        win_item.add(action_item)
                         for wi in win_issues:
                             sev_icon = ICON_ERROR if wi["severity"] == "ERROR" else ICON_WARN
                             # Extract just the problem description
@@ -299,7 +298,7 @@ class CWMenuBarApp(rumps.App):
                             win_item.add(rumps.MenuItem(f"    {sev_icon} {msg}", callback=None))
                     else:
                         win_item = rumps.MenuItem(win_label,
-                            callback=self._focus_window if win["is_open"] else None)
+                            callback=self._focus_window if win["is_open"] else self._open_window)
                     win_item.representedObject = f"{ctx['name']}/{win['name']}"
                     ctx_item.add(win_item)
 
@@ -335,13 +334,17 @@ class CWMenuBarApp(rumps.App):
                     win_label = f"  {win_icon} {win['name']}"
                     if win_issues:
                         win_item = rumps.MenuItem(win_label, callback=None)
+                        action_item = rumps.MenuItem("▶ Отвори", callback=self._open_window)
+                        action_item.representedObject = f"{ctx['name']}/{win['name']}"
+                        win_item.add(action_item)
                         for wi in win_issues:
                             sev_icon = ICON_ERROR if wi["severity"] == "ERROR" else ICON_WARN
                             msg = wi["message"].replace(f'"{win["name"]}"', "").replace(f'"{ctx["name"]}"', "").strip()
                             msg = msg.replace(" in  ", "").replace("Window  ", "").strip()
                             win_item.add(rumps.MenuItem(f"    {sev_icon} {msg}", callback=None))
                     else:
-                        win_item = rumps.MenuItem(win_label, callback=None)
+                        win_item = rumps.MenuItem(win_label, callback=self._open_window)
+                        win_item.representedObject = f"{ctx['name']}/{win['name']}"
                     ctx_item.add(win_item)
 
             windows_header.add(ctx_item)
