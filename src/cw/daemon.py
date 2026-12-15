@@ -1844,8 +1844,25 @@ async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict
                                     (tab_id, window.id, t.get("title", ""), t.get("tab_order", 0), int(t.get("is_selected", False)), now),
                                 )
                                 for p in t.get("panes", []):
-                                    pane_id = p.get("id", str(_uuid.uuid4()))
-                                    cursor.execute("DELETE FROM panes WHERE id = ?", (pane_id,))
+                                    old_pane_id = p.get("id")
+                                    # Check if old pane ID conflicts with a pane in a LIVE window
+                                    conflict = cursor.execute(
+                                        "SELECT t.window_id FROM panes p JOIN tabs t ON p.tab_id=t.id WHERE p.id=?",
+                                        (old_pane_id,),
+                                    ).fetchone() if old_pane_id else None
+                                    if conflict and conflict[0] != window.id:
+                                        # Conflict with another window — use new UUID
+                                        pane_id = str(_uuid.uuid4())
+                                        # Copy history file if exists
+                                        if old_pane_id:
+                                            old_hist = HISTORY_DIR / f"{old_pane_id}.history.txt"
+                                            new_hist = HISTORY_DIR / f"{pane_id}.history.txt"
+                                            if old_hist.exists() and not new_hist.exists():
+                                                import shutil
+                                                shutil.copy2(str(old_hist), str(new_hist))
+                                    else:
+                                        pane_id = old_pane_id or str(_uuid.uuid4())
+                                        cursor.execute("DELETE FROM panes WHERE id = ?", (pane_id,))
                                     cursor.execute(
                                         "INSERT INTO panes (id, tab_id, parent_pane_id, split_direction, profile, font, title, cwd, hostname, username, relative_size, is_active, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                         (pane_id, tab_id, p.get("parent_pane_id"), p.get("split_direction"), p.get("profile", ""), p.get("font", ""), p.get("title", ""), p.get("cwd", ""), p.get("hostname", ""), p.get("username", ""), p.get("relative_size"), int(p.get("is_active", False)), now),
