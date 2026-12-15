@@ -16,6 +16,7 @@ authors = [
 dependencies = [
     "iterm2>=2.7",
     "click>=8.1",
+    "rumps>=0.4.0",
 ]
 
 [project.optional-dependencies]
@@ -27,6 +28,7 @@ dev = [
 # CLI entry point — `cw` command
 [project.scripts]
 cw = "cw.cli:main"
+cw-menu = "cw.menubar:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

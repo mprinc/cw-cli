@@ -1,0 +1,368 @@
+"""
+CW Menu Bar — system tray status app for Contextual-Walker.
+
+Shows context/window health, allows quick navigation,
+and displays notifications for problems.
+
+Run with: python -m cw.menubar
+"""
+
+import json
+import socket
+import threading
+import subprocess
+from pathlib import Path
+
+import rumps
+
+from cw.constants import (
+    CW_HOME, DB_PATH, SOCKET_PATH, SOCKET_BUFFER_SIZE,
+)
+
+# ─── Assets ───────────────────────────────────────────────────────
+
+ASSETS_DIR = Path(__file__).parent.parent.parent / "assets"
+ICON_PATH = str(ASSETS_DIR / "cw_menubar.png")
+
+# ─── Status icons (emoji for menu items) ──────────────────────────
+
+ICON_OK = "✅"
+ICON_WARN = "⚠️"
+ICON_ERROR = "🛑"
+ICON_OPEN = "●"
+ICON_CLOSED = "○"
+ICON_PARTIAL = "◐"
+ICON_UNPAIRED = "❓"
+
+
+# ─── Daemon communication ────────────────────────────────────────
+
+def _send_to_daemon(command: str, args: dict | None = None) -> dict | None:
+    """Send a command to CW daemon and return response."""
+    if not SOCKET_PATH.exists():
+        return None
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(5)
+        s.connect(str(SOCKET_PATH))
+        request = json.dumps({"cmd": command, "args": args or {}}).encode()
+        s.sendall(request)
+        data = b""
+        while True:
+            chunk = s.recv(SOCKET_BUFFER_SIZE)
+            if not chunk:
+                break
+            data += chunk
+        s.close()
+        return json.loads(data.decode())
+    except Exception:
+        return None
+
+
+def _notify(title: str, message: str, sound: str = "default"):
+    """Show a macOS notification."""
+    subprocess.run([
+        "osascript", "-e",
+        f'display notification "{message}" with title "{title}" sound name "{sound}"',
+    ], capture_output=True)
+
+
+# ─── Menu Bar App ─────────────────────────────────────────────────
+
+class CWMenuBarApp(rumps.App):
+    """CW system tray application."""
+
+    def __init__(self):
+        super().__init__(
+            "CW",
+            icon=ICON_PATH if Path(ICON_PATH).exists() else None,
+            template=True,
+        )
+
+        # Notification preferences (persisted in memory)
+        self._notify_open = True
+        self._notify_close = True
+        self._notify_problem = True
+        self._notify_resolved = True
+
+        # Previous state for change detection
+        self._prev_issues = set()
+        self._prev_contexts = {}
+
+        # Build initial menu
+        self._build_menu()
+
+        # Start background refresh
+        self._timer = rumps.Timer(self._refresh, 10)
+        self._timer.start()
+
+    def _build_menu(self):
+        """Build the menu structure."""
+        self.menu.clear()
+
+        # Header
+        self.menu.add(rumps.MenuItem("CW — Contextual Walker", callback=None))
+        self.menu.add(rumps.separator)
+
+        # Windows section
+        self.menu.add(rumps.MenuItem("⟳ Учитавање...", callback=None))
+        self.menu.add(rumps.separator)
+
+        # Notifications section
+        notif_header = rumps.MenuItem("🔔 Обавјештења")
+
+        self._chk_open = rumps.MenuItem(
+            "Отвара се прозор", callback=self._toggle_notify_open)
+        self._chk_open.state = self._notify_open
+
+        self._chk_close = rumps.MenuItem(
+            "Затвара се прозор", callback=self._toggle_notify_close)
+        self._chk_close.state = self._notify_close
+
+        self._chk_problem = rumps.MenuItem(
+            "Појавио се проблем", callback=self._toggle_notify_problem)
+        self._chk_problem.state = self._notify_problem
+
+        self._chk_resolved = rumps.MenuItem(
+            "Ријешио се проблем", callback=self._toggle_notify_resolved)
+        self._chk_resolved.state = self._notify_resolved
+
+        notif_header.add(self._chk_open)
+        notif_header.add(self._chk_close)
+        notif_header.add(self._chk_problem)
+        notif_header.add(self._chk_resolved)
+        self.menu.add(notif_header)
+
+        self.menu.add(rumps.separator)
+
+        # Actions
+        self.menu.add(rumps.MenuItem("🏥 Health Check", callback=self._run_health))
+        self.menu.add(rumps.MenuItem("🔄 Refresh", callback=self._manual_refresh))
+        self.menu.add(rumps.separator)
+        self.menu.add(rumps.MenuItem("Угаси CW Menu", callback=self._quit))
+
+    # ─── Notification toggles ────────────────────────────────────
+
+    def _toggle_notify_open(self, sender):
+        self._notify_open = not self._notify_open
+        sender.state = self._notify_open
+
+    def _toggle_notify_close(self, sender):
+        self._notify_close = not self._notify_close
+        sender.state = self._notify_close
+
+    def _toggle_notify_problem(self, sender):
+        self._notify_problem = not self._notify_problem
+        sender.state = self._notify_problem
+
+    def _toggle_notify_resolved(self, sender):
+        self._notify_resolved = not self._notify_resolved
+        sender.state = self._notify_resolved
+
+    # ─── Focus window action ────────────────────────────────────
+
+    def _focus_window(self, sender):
+        """Focus an iTerm window by context/window name."""
+        target = sender.title
+        # Strip status icon prefix
+        for prefix in (ICON_OK, ICON_WARN, ICON_ERROR, ICON_OPEN, ICON_CLOSED, ICON_PARTIAL, ICON_UNPAIRED, " "):
+            target = target.lstrip(prefix)
+        target = target.strip()
+
+        # Parse "Context / Window" or just context name
+        if " / " in target:
+            ctx_name, win_name = target.split(" / ", 1)
+            _send_to_daemon("focus", {"context_window": f"{ctx_name}/{win_name}"})
+        elif "/" in target:
+            _send_to_daemon("focus", {"context_window": target})
+
+    # ─── Refresh ─────────────────────────────────────────────────
+
+    def _manual_refresh(self, _=None):
+        self._refresh(None)
+
+    def _refresh(self, _):
+        """Refresh menu with current state from daemon."""
+        # Get context list
+        list_resp = _send_to_daemon("list")
+        health_resp = _send_to_daemon("health", {"fix": False})
+
+        if not list_resp or not list_resp.get("ok"):
+            self._update_menu_offline()
+            return
+
+        contexts = list_resp["data"].get("contexts", [])
+        issues = []
+        if health_resp and health_resp.get("ok"):
+            issues = health_resp["data"].get("issues", [])
+
+        self._update_menu(contexts, issues)
+        self._check_notifications(contexts, issues)
+
+    def _update_menu_offline(self):
+        """Show offline status."""
+        self.menu.clear()
+        self.menu.add(rumps.MenuItem("CW — Contextual Walker", callback=None))
+        self.menu.add(rumps.separator)
+        self.menu.add(rumps.MenuItem("⚠️ Daemon не ради", callback=None))
+        self.menu.add(rumps.separator)
+        self.menu.add(rumps.MenuItem("Угаси CW Menu", callback=self._quit))
+        self.title = "CW ⚠️"
+
+    def _update_menu(self, contexts: list[dict], issues: list[dict]):
+        """Update menu with current context/window state."""
+        self.menu.clear()
+        self.menu.add(rumps.MenuItem("CW — Contextual Walker", callback=None))
+        self.menu.add(rumps.separator)
+
+        # Count issues by severity
+        errors = [i for i in issues if i["severity"] == "ERROR"]
+        warnings = [i for i in issues if i["severity"] in ("WARNING", "HIGH")]
+
+        if errors:
+            self.title = "CW"  # rumps template icon handles coloring
+        elif warnings:
+            self.title = "CW"
+        else:
+            self.title = "CW"
+
+        # Status summary
+        status_icon = ICON_ERROR if errors else (ICON_WARN if warnings else ICON_OK)
+        summary = f"{status_icon} {len(errors)} грешака, {len(warnings)} упозорења"
+        self.menu.add(rumps.MenuItem(summary, callback=None))
+        self.menu.add(rumps.separator)
+
+        # ── Windows section ──
+        windows_header = rumps.MenuItem("🪟 Прозори")
+
+        for ctx in contexts:
+            status = ctx["status"]
+            icon = {"OPEN": ICON_OPEN, "PARTIAL": ICON_PARTIAL, "CLOSED": ICON_CLOSED}.get(status, "?")
+            ctx_item = rumps.MenuItem(
+                f"{icon} {ctx['name']}  ({ctx['open_windows']}/{ctx['total_windows']})",
+                callback=None,
+            )
+
+            # Get windows for this context
+            win_resp = _send_to_daemon("windows_live", {"context_name": ctx["name"]})
+            if win_resp and win_resp.get("ok"):
+                for win in win_resp["data"].get("windows", []):
+                    win_icon = ICON_OPEN if win["is_open"] else ICON_CLOSED
+                    # Check if this window has issues
+                    win_has_error = any(
+                        i["severity"] == "ERROR" and win["name"] in i["message"]
+                        for i in issues
+                    )
+                    if win_has_error:
+                        win_icon = ICON_ERROR
+
+                    win_item = rumps.MenuItem(
+                        f"  {win_icon} {win['name']}",
+                        callback=self._focus_window if win["is_open"] else None,
+                    )
+                    # Store target for focus
+                    win_item.title = f"{ctx['name']}/{win['name']}"
+                    ctx_item.add(win_item)
+
+            windows_header.add(ctx_item)
+
+        self.menu.add(windows_header)
+
+        # ── Unpaired windows ──
+        unpaired = [i for i in issues if "Unpaired" in i.get("message", "")]
+        if unpaired:
+            self.menu.add(rumps.separator)
+            unpaired_header = rumps.MenuItem(f"{ICON_UNPAIRED} Неупарени ({len(unpaired)})")
+            for u in unpaired:
+                unpaired_header.add(rumps.MenuItem(f"  {u['message']}", callback=None))
+            self.menu.add(unpaired_header)
+
+        # ── Notifications section ──
+        self.menu.add(rumps.separator)
+        notif_header = rumps.MenuItem("🔔 Обавјештења")
+
+        self._chk_open = rumps.MenuItem(
+            "Отвара се прозор", callback=self._toggle_notify_open)
+        self._chk_open.state = self._notify_open
+        notif_header.add(self._chk_open)
+
+        self._chk_close = rumps.MenuItem(
+            "Затвара се прозор", callback=self._toggle_notify_close)
+        self._chk_close.state = self._notify_close
+        notif_header.add(self._chk_close)
+
+        self._chk_problem = rumps.MenuItem(
+            "Појавио се проблем", callback=self._toggle_notify_problem)
+        self._chk_problem.state = self._notify_problem
+        notif_header.add(self._chk_problem)
+
+        self._chk_resolved = rumps.MenuItem(
+            "Ријешио се проблем", callback=self._toggle_notify_resolved)
+        self._chk_resolved.state = self._notify_resolved
+        notif_header.add(self._chk_resolved)
+
+        self.menu.add(notif_header)
+
+        self.menu.add(rumps.separator)
+        self.menu.add(rumps.MenuItem("🏥 Health Check", callback=self._run_health))
+        self.menu.add(rumps.MenuItem("🔄 Освјежи", callback=self._manual_refresh))
+        self.menu.add(rumps.separator)
+        self.menu.add(rumps.MenuItem("Угаси CW Menu", callback=self._quit))
+
+    # ─── Notifications ───────────────────────────────────────────
+
+    def _check_notifications(self, contexts: list[dict], issues: list[dict]):
+        """Send macOS notifications for state changes."""
+        current_issues = {i["message"] for i in issues}
+
+        # New problems
+        if self._notify_problem:
+            new_problems = current_issues - self._prev_issues
+            for p in new_problems:
+                if any(sev in str(issues) for sev in ("ERROR", "HIGH")):
+                    _notify("CW Проблем", p[:100], "Basso")
+
+        # Resolved problems
+        if self._notify_resolved:
+            resolved = self._prev_issues - current_issues
+            for r in resolved:
+                _notify("CW Ријешено", r[:100], "Glass")
+
+        # Context open/close changes
+        current_ctx = {c["name"]: c["status"] for c in contexts}
+        for name, status in current_ctx.items():
+            prev_status = self._prev_contexts.get(name)
+            if prev_status and prev_status != status:
+                if status == "OPEN" and self._notify_open:
+                    _notify("CW", f"Отворен: {name}", "default")
+                elif status == "CLOSED" and self._notify_close:
+                    _notify("CW", f"Затворен: {name}", "default")
+
+        self._prev_issues = current_issues
+        self._prev_contexts = current_ctx
+
+    # ─── Health check ────────────────────────────────────────────
+
+    def _run_health(self, _):
+        """Run health check with fix."""
+        resp = _send_to_daemon("health", {"fix": True})
+        if resp and resp.get("ok"):
+            data = resp["data"]
+            n_issues = data["summary"]["total_issues"]
+            n_fixed = data["summary"]["fixed"]
+            _notify("CW Health", f"{n_issues} проблема, {n_fixed} поправљено")
+            self._refresh(None)
+        else:
+            _notify("CW Health", "Грешка при провјери здравља", "Basso")
+
+    def _quit(self, _):
+        rumps.quit_application()
+
+
+def main():
+    """Entry point for CW menu bar app."""
+    CWMenuBarApp().run()
+
+
+if __name__ == "__main__":
+    main()
