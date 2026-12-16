@@ -561,6 +561,7 @@ def _get_handler(command: str):
         "delete_context": _cmd_delete_context,
         "search": _cmd_search,
         "_complete_iterm_titles": _cmd_complete_iterm_titles,
+        "_check_hotkey_window": _cmd_check_hotkey_window,
     }
     return handlers.get(command)
 
@@ -1982,6 +1983,20 @@ async def _cmd_delete_context(args: dict, app: iterm2.App, database: CwDatabase)
 
     logger.info("Deleted context '%s'", name)
     return {"ok": True, "data": {"context_name": name}}
+
+
+async def _cmd_check_hotkey_window(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
+    """Check if a Hotkey Window profile exists in live iTerm windows."""
+    for w in app.terminal_windows:
+        try:
+            first_sess = w.current_tab.sessions[0] if w.current_tab else None
+            if first_sess:
+                prof = await first_sess.async_get_variable("profileName") or ""
+                if prof == "Hotkey Window":
+                    return {"ok": True, "data": {"exists": True}}
+        except Exception:
+            pass
+    return {"ok": True, "data": {"exists": False}}
 
 
 async def _cmd_complete_iterm_titles(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
