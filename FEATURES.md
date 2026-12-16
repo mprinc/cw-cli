@@ -1,4 +1,4 @@
-Synced with commit: 70070f3
+Synced with commit: 54ba53c
 
 # CW Features
 
@@ -24,7 +24,10 @@ Synced with commit: 70070f3
   - Session creation/termination monitors
   - Periodic checkpoint every 5 seconds (safety net)
 - Reconciliation on daemon startup with 4-level fallback matching (title → geometry → tabs → CWD)
-- Checkpoint auto-pairs untracked windows and ensures HISTFILE on all sessions
+- Reconciliation waits for iTerm to create windows before running (up to 10s)
+- Reconciliation maximizes fallback-matched windows on their current screen
+- Checkpoint ensures HISTFILE on all sessions (no auto-pairing — only reconciliation pairs)
+- Blocked profiles: "Hotkey Window" ignored in restore and reconciliation
 
 ## Browsing & Navigation
 
@@ -106,8 +109,9 @@ Synced with commit: 70070f3
 - Detects new modules that require restart
 - All handlers in try/except — never affects iTerm stability
 - Smart checkpoint: skips if a monitor already synced recently
-- Continuous health: checkpoint auto-pairs untracked windows and sets HISTFILE
+- Checkpoint ensures HISTFILE on all sessions
 - Waits for iTerm windows before reconciliation at startup
+- Blocked profiles: "Hotkey Window" never used for restore (transparency, no title bar)
 
 ## Menu Bar App
 
@@ -118,6 +122,7 @@ Synced with commit: 70070f3
 - Problem details per window (submenu with error descriptions)
 - Notification preferences (checkboxes, persisted in config.json)
 - macOS notifications for window open/close, problems detected/resolved
+- Hotkey Window toggle (⌘⇧C) at bottom of open windows list
 - Auto-starts with daemon at iTerm launch
 
 ## Backup & Config

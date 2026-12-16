@@ -1,4 +1,4 @@
-Synced with commit: 70070f3
+Synced with commit: 54ba53c
 
 # CW Архитектура
 
@@ -186,6 +186,16 @@ PURGE   → физичко брисање (V2)
 6. Атомски сачувај све промјене
 7. Постави HISTFILE на СВЕ сесије (tracked и untracked)
 
+**Fallback matching** (кад user vars и mapping не постоје):
+1. Window title ("Context / Window" формат)
+2. Geometry (±20px толеранција)
+3. Tab structure (број + наслови)
+4. CWD првог pane-а
+
+**Блокирани профили:** "Hotkey Window" се прескаче при reconciliation-у и restore-у.
+**Maximize:** fallback-matched прозори се максимизују на тренутном екрану.
+**Чекање:** daemon чека до 10с да iTerm створи прозоре прије reconciliation-а.
+
 ## `cw open` flow (restore)
 
 Критичан flow — мора сачувати UUID стабилност:
@@ -290,7 +300,7 @@ Daemon wrapper се инсталира у:
 - **`FocusMonitor`** — промјене фокуса (таб, пане, прозор). Синхронизује стање при сваком пребацивању.
 - **`SessionTerminationMonitor`** — затварање сесије
 - **`NewSessionMonitor`** — нова сесија: одмах UUID + HISTFILE за SVE сесије
-- **Checkpoint (5с)** — safety net + continuous health: синк, auto-pair untracked прозора, HISTFILE провјера
+- **Checkpoint (5с)** — safety net: синк tracked прозора + HISTFILE провјера на свим сесијама (без auto-pairing-а)
 
 ## UUID Lifecycle — детаљан ток кроз отварање и затварање
 

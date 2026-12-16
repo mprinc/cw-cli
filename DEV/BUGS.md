@@ -1,4 +1,4 @@
-Synced with commit: 70070f3
+Synced with commit: 54ba53c
 
 # Known Bugs & Fixes
 
@@ -247,3 +247,42 @@ For these, iTerm restart is required.
 **Problem:** `cw health --fix` restored tabs/panes from snapshots using original UUIDs. If those UUIDs were also in use by live windows, checkpoint would sync the live window and CASCADE-delete the restored data.
 
 **Fix:** Generate new tab UUIDs on restore. For pane UUIDs, check for conflicts — if pane ID is in another window, generate new UUID and copy the history file.
+
+---
+
+### BUG-015: Checkpoint auto-pairing too aggressive
+
+**Status:** SOLVED  
+**Discovered:** 2026-12-16  
+**Severity:** High — grabs new windows into wrong contexts  
+**Fixed in:** `5b40312`
+
+**Problem:** Checkpoint (every 5s) auto-paired untracked windows using fallback matching (geometry/CWD). New windows were immediately grabbed into wrong contexts.
+
+**Fix:** Removed auto-pairing from checkpoint. Only reconciliation (daemon startup) and `cw health --fix` pair windows.
+
+---
+
+### BUG-016: Hotkey Window profile causes transparent/titleless restore
+
+**Status:** SOLVED  
+**Discovered:** 2026-12-16  
+**Severity:** High — restored windows invisible  
+**Fixed in:** `f9d1a88`
+
+**Problem:** Reconciliation fallback matched a normal window to a Hotkey Window profile. When restored, the window was transparent with no title bar.
+
+**Fix:** `BLOCKED_PROFILES = {"Hotkey Window"}` — never use for restore. Reconciliation skips Hotkey Window when doing fallback matching. Health ignores it in unpaired reports.
+
+---
+
+### BUG-017: `_maximize_window` moves windows to laptop screen
+
+**Status:** SOLVED  
+**Discovered:** 2026-12-16  
+**Severity:** Medium — windows moved between monitors  
+**Fixed in:** `c1bf60d`
+
+**Problem:** `_maximize_window` used hardcoded `Point(0, 25)` which is the laptop screen origin. Windows on external monitor were moved to laptop.
+
+**Fix:** Uses `AppKit.NSScreen` to detect which screen the window is on, then maximizes to that screen's `visibleFrame()`. Never moves between screens.
