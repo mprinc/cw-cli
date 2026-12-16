@@ -402,7 +402,9 @@ class CWMenuBarApp(rumps.App):
         self.menu.add(windows_header)
 
         # ── Unpaired windows ──
-        unpaired = [i for i in issues if "Unpaired" in i.get("message", "")]
+        unpaired = [i for i in issues
+                    if "Unpaired" in i.get("message", "")
+                    and "hotkey" not in i.get("message", "").lower()]
         if unpaired:
             self.menu.add(rumps.separator)
             unpaired_header = rumps.MenuItem(f"{ICON_UNPAIRED} Неупарени ({len(unpaired)})")

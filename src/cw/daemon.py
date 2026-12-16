@@ -1718,6 +1718,16 @@ async def _cmd_health(args: dict, app: iterm2.App, database: CwDatabase) -> dict
             if cw_id:
                 continue  # already paired
 
+            # Skip Hotkey Window — not a normal window, never pair
+            try:
+                first_sess = iterm_window.current_tab.sessions[0] if iterm_window.current_tab else None
+                if first_sess:
+                    prof = await first_sess.async_get_variable("profileName") or ""
+                    if prof == "Hotkey Window":
+                        continue
+            except Exception:
+                pass
+
             # Unpaired window — determine priority
             try:
                 title = await iterm_window.async_get_variable("titleOverride") or ""
