@@ -113,6 +113,13 @@ iTerm → Settings → Profiles → General → Badge:
 
 Сад притисни `⌘⇧C` из било које апликације → куцај `cw go МојПројекат` → `⌘⇧C` поново да затвориш.
 
+## CW Menu Bar — Accessibility дозвола
+
+CW Menu Bar апликација може toggle-овати Hotkey Window симулацијом пречице. За то је потребна Accessibility дозвола:
+
+1. **System Settings → Privacy & Security → Accessibility**
+2. Додати и омогућити **iTerm.app**
+
 ## Документација
 
 - [FEATURES.md](FEATURES.md) — преглед функционалности

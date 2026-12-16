@@ -122,6 +122,13 @@ Set up a dedicated iTerm2 Hotkey Window so you can run `cw` commands from anywhe
 
 Now press `⌘⇧C` from any app → type `cw go MyProject` → press `⌘⇧C` again to dismiss.
 
+## CW Menu Bar — Accessibility permission
+
+The CW Menu Bar app can toggle the Hotkey Window via keyboard shortcut simulation. For this to work, grant Accessibility permission:
+
+1. **System Settings → Privacy & Security → Accessibility**
+2. Add and enable **iTerm.app** (or the terminal you use)
+
 ## Documentation
 
 - [FEATURES.md](FEATURES.md) — feature overview
