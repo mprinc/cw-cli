@@ -368,34 +368,10 @@ class CWMenuBarApp(rumps.App):
 
             windows_header.add(ctx_item)
 
-        # Hotkey Window at bottom of open section
-        hotkey_resp = _send_to_daemon("_complete_iterm_titles", {"filter": "all"})
-        if hotkey_resp and hotkey_resp.get("ok"):
-            # Check if hotkey window exists by looking for it in health issues
-            # Simpler: just check all iTerm windows for Hotkey profile
-            pass  # We'll add it via a dedicated check below
-
-        # Find Hotkey Window via daemon
-        try:
-            import socket as _sock
-            s = _sock.socket(_sock.AF_UNIX, _sock.SOCK_STREAM)
-            s.settimeout(3)
-            s.connect(str(SOCKET_PATH))
-            s.sendall(json.dumps({"cmd": "_check_hotkey_window", "args": {}}).encode())
-            data = b""
-            while True:
-                chunk = s.recv(SOCKET_BUFFER_SIZE)
-                if not chunk:
-                    break
-                data += chunk
-            s.close()
-            hk_resp = json.loads(data.decode())
-            if hk_resp.get("ok") and hk_resp["data"].get("exists"):
-                windows_header.add(rumps.separator)
-                hk_item = rumps.MenuItem("⌨️ Hotkey (⌘⇧C)", callback=self._toggle_hotkey)
-                windows_header.add(hk_item)
-        except Exception:
-            pass
+        # Hotkey Window shortcut — always show at bottom of open section
+        windows_header.add(rumps.separator)
+        hk_item = rumps.MenuItem("⌨️ Hotkey (⌘⇧C)", callback=self._toggle_hotkey)
+        windows_header.add(hk_item)
 
         if open_contexts and closed_contexts:
             windows_header.add(rumps.separator)
