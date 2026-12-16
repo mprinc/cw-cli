@@ -417,18 +417,7 @@ async def _do_checkpoint(
     # 2. Ensure every session has HISTFILE + try to pair untracked windows
     tracked_iterm_ids = {m.iterm_id for m in active_mappings}
     for iterm_window in app.terminal_windows:
-        # Auto-pair untracked windows
-        if iterm_window.window_id not in tracked_iterm_ids:
-            cw_id = database.get_cw_id_for_iterm(iterm_window.window_id)
-            if not cw_id:
-                try:
-                    result = await _try_pair_window(iterm_window, app, database)
-                    if result:
-                        logger.info("Checkpoint: auto-paired to %s/%s", result[0], result[1])
-                except Exception:
-                    pass
-
-        # Ensure every session has HISTFILE
+        # Ensure every session has HISTFILE (but do NOT auto-pair — that's only for reconciliation)
         for tab in iterm_window.tabs:
             for session in tab.sessions:
                 cw_pane_id = database.get_cw_id_for_iterm(session.session_id)
