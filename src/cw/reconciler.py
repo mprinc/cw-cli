@@ -474,6 +474,16 @@ async def _fallback_match_window(
     if not candidates:
         return None
 
+    # Skip Hotkey Window (transparent, no title bar — not a normal window)
+    try:
+        first_session = iterm_window.current_tab.sessions[0] if iterm_window.current_tab else None
+        if first_session:
+            profile_name = await first_session.async_get_variable("profileName") or ""
+            if profile_name == "Hotkey Window":
+                return None
+    except Exception:
+        pass
+
     # Read iTerm window state for comparison
     iterm_state = await read_iterm_window_state(iterm_window)
 

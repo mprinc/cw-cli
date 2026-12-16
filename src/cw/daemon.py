@@ -2690,7 +2690,11 @@ async def _restore_window(
         return None
 
     # Create the initial window with the first pane
+    # "Hotkey Window" profile has transparency/no title bar — never use for restore
+    BLOCKED_PROFILES = {"Hotkey Window"}
     profile = first_pane.profile or "Default"
+    if profile in BLOCKED_PROFILES:
+        profile = "Default"
     cwd = first_pane.cwd or None
     new_window = await iterm2.Window.async_create(
         app.connection,
@@ -2735,7 +2739,7 @@ async def _restore_window(
             try:
                 new_session = await first_session.async_split_pane(
                     vertical=True,
-                    profile=pane.profile or "Default",
+                    profile=pane.profile if pane.profile and pane.profile not in BLOCKED_PROFILES else "Default",
                 )
                 if new_session:
                     await _setup_session(new_session, pane)
@@ -2747,7 +2751,7 @@ async def _restore_window(
     for tab in window.tabs[1:]:
         try:
             first_pane_in_tab = tab.panes[0] if tab.panes else None
-            tab_profile = first_pane_in_tab.profile if first_pane_in_tab else "Default"
+            tab_profile = first_pane_in_tab.profile if first_pane_in_tab and first_pane_in_tab.profile not in BLOCKED_PROFILES else "Default"
             new_tab = await new_window.async_create_tab(profile=tab_profile)
             if not new_tab:
                 continue
@@ -2771,7 +2775,7 @@ async def _restore_window(
                     try:
                         new_session = await base_session.async_split_pane(
                             vertical=True,
-                            profile=pane.profile or "Default",
+                            profile=pane.profile if pane.profile and pane.profile not in BLOCKED_PROFILES else "Default",
                         )
                         if new_session:
                             await _setup_session(new_session, pane)
