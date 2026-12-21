@@ -2751,8 +2751,9 @@ async def _restore_window(
     if first_tab.panes and len(first_tab.panes) > 1:
         for pane in first_tab.panes[1:]:
             try:
+                is_vertical = pane.split_direction != "horizontal"
                 new_session = await first_session.async_split_pane(
-                    vertical=True,
+                    vertical=is_vertical,
                     profile=pane.profile if pane.profile and pane.profile not in BLOCKED_PROFILES else "Default",
                 )
                 if new_session:
@@ -2787,8 +2788,9 @@ async def _restore_window(
                 base_session = tab_session
                 for pane in tab.panes[1:]:
                     try:
+                        is_vertical = pane.split_direction != "horizontal"
                         new_session = await base_session.async_split_pane(
-                            vertical=True,
+                            vertical=is_vertical,
                             profile=pane.profile if pane.profile and pane.profile not in BLOCKED_PROFILES else "Default",
                         )
                         if new_session:

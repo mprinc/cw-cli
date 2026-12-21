@@ -71,6 +71,21 @@ async def read_iterm_window_state(iterm_window: iterm2.Window) -> dict:
         except Exception:
             pass
 
+        # Build split direction map from tab's split tree
+        split_map: dict[str, str] = {}  # session_id -> "vertical" or "horizontal"
+        try:
+            root = iterm_tab.root
+            def _walk_splitter(splitter):
+                direction = "vertical" if splitter.vertical else "horizontal"
+                for child in splitter.children:
+                    if hasattr(child, "session_id"):
+                        split_map[child.session_id] = direction
+                    elif hasattr(child, "children"):
+                        _walk_splitter(child)
+            _walk_splitter(root)
+        except Exception:
+            pass
+
         panes_data = []
         for iterm_session in iterm_tab.sessions:
             # Read pane/session properties safely
@@ -108,7 +123,7 @@ async def read_iterm_window_state(iterm_window: iterm2.Window) -> dict:
                 "username": session_username or "",
                 "profile": profile_name or "",
                 "font": font,
-                "split_direction": None,
+                "split_direction": split_map.get(iterm_session.session_id),
                 "relative_size": None,
                 "is_active": iterm_session.session_id == active_session_id,
             })
