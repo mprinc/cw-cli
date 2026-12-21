@@ -958,7 +958,7 @@ async def _cmd_join(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
     await _set_window_cw_vars(iterm_window, context.id, cw_window.id, context.name, window_name)
     # Set window title to "Context / Window"
     try:
-        title = f"{context.name} / {window_name}" if window_name != context.name else context.name
+        title = f"{context.name} / {window_name}"
         await iterm_window.async_set_title(title)
     except Exception:
         pass
