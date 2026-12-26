@@ -215,6 +215,8 @@ async def _handle_layout_change(
     @param app: iTerm2 App singleton.
     @param database: CW database instance.
     """
+    app = await iterm2.async_get_app(app.connection)
+
     # Track which window is currently focused (for "cw focus" last-used logic)
     current_iterm_window = app.current_terminal_window
     if current_iterm_window:
@@ -243,7 +245,10 @@ async def _handle_layout_change(
                     frame_height=window_state["frame_height"],
                     fullscreen=window_state["fullscreen"],
                 )
-                database.sync_window_layout(mapping.cw_id, window_state["tabs"])
+                if window_state["tabs"]:
+                    database.sync_window_layout(mapping.cw_id, window_state["tabs"])
+                else:
+                    logger.warning("Layout callback: window %s has 0 tabs — skipping sync", mapping.cw_id)
         else:
             # Window disappeared — mark as closed
             cw_window = database.get_window_by_id(mapping.cw_id)
@@ -412,7 +417,10 @@ async def _do_checkpoint(
                 frame_height=window_state["frame_height"],
                 fullscreen=window_state["fullscreen"],
             )
-            database.sync_window_layout(mapping.cw_id, window_state["tabs"])
+            if window_state["tabs"]:
+                database.sync_window_layout(mapping.cw_id, window_state["tabs"])
+            else:
+                logger.warning("Checkpoint: window %s has 0 tabs — skipping sync", mapping.cw_id)
 
     # 2. Ensure every session has HISTFILE + try to pair untracked windows
     tracked_iterm_ids = {m.iterm_id for m in active_mappings}
@@ -954,7 +962,7 @@ async def _cmd_join(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
         fullscreen=window_state["fullscreen"],
     )
     database.set_mapping(cw_window.id, iterm_window.window_id, "window")
-    database.sync_window_layout(cw_window.id, window_state["tabs"])
+    database.sync_window_layout(cw_window.id, window_state["tabs"], allow_shrink=True)
     await _set_window_cw_vars(iterm_window, context.id, cw_window.id, context.name, window_name)
     # Set window title to "Context / Window"
     try:
@@ -1113,7 +1121,7 @@ async def _sync_source_after_move(
     source_iterm = app.get_window_by_id(source_iterm_window.window_id)
     if source_iterm:
         src_state = await read_iterm_window_state(source_iterm)
-        database.sync_window_layout(source_cw_id, src_state["tabs"])
+        database.sync_window_layout(source_cw_id, src_state["tabs"], allow_shrink=True)
     else:
         # Source window was closed (last tab moved out) — remove from context
         database.update_window_state(source_cw_id, is_open=False, is_member=False)
@@ -1219,7 +1227,7 @@ async def _cmd_move_tab(args: dict, app: iterm2.App, database: CwDatabase) -> di
             fullscreen=window_state["fullscreen"],
         )
         database.set_mapping(target_cw_window.id, target_iterm_window.window_id, "window")
-        database.sync_window_layout(target_cw_window.id, window_state["tabs"])
+        database.sync_window_layout(target_cw_window.id, window_state["tabs"], allow_shrink=True)
         await _set_window_cw_vars(
             target_iterm_window, context.id, target_cw_window.id,
             context.name, window_name,
@@ -1259,7 +1267,7 @@ async def _cmd_move_tab(args: dict, app: iterm2.App, database: CwDatabase) -> di
 
     # Re-sync target window layout
     window_state = await read_iterm_window_state(target_iterm_window)
-    database.sync_window_layout(target_cw_window.id, window_state["tabs"])
+    database.sync_window_layout(target_cw_window.id, window_state["tabs"], allow_shrink=True)
 
     await _sync_source_after_move(source_cw_id, source_iterm_window, app, database)
 
@@ -2111,7 +2119,7 @@ async def _cmd_open(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
                     logger.info("_cmd_open: mapped %s → %s", old_id[:8], new_sid[:12])
 
                 # Now sync — will find existing mappings and reuse old UUIDs
-                database.sync_window_layout(window.id, new_state["tabs"])
+                database.sync_window_layout(window.id, new_state["tabs"], allow_shrink=True)
 
                 # Verify UUIDs preserved
                 for new_sid in new_session_ids:
@@ -2206,7 +2214,7 @@ async def _cmd_close_current(args: dict, app: iterm2.App, database: CwDatabase) 
             frame_height=window_state["frame_height"],
             fullscreen=window_state["fullscreen"],
         )
-        database.sync_window_layout(cw_id, window_state["tabs"])
+        database.sync_window_layout(cw_id, window_state["tabs"], allow_shrink=True)
     except Exception:
         logger.exception("Failed to save window '%s' — aborting close", cw_window.name)
         return {"ok": False, "error": f"Could not safely save window '{cw_window.name}'. Close aborted."}
@@ -2285,7 +2293,7 @@ async def _cmd_close(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
                 frame_height=window_state["frame_height"],
                 fullscreen=window_state["fullscreen"],
             )
-            database.sync_window_layout(window.id, window_state["tabs"])
+            database.sync_window_layout(window.id, window_state["tabs"], allow_shrink=True)
             windows_to_close.append((window.id, iterm_window))
         except Exception:
             logger.exception("Failed to save window '%s' — aborting close", window.name)
@@ -2344,7 +2352,7 @@ async def _cmd_save(args: dict, app: iterm2.App, database: CwDatabase) -> dict:
                     frame_height=window_state["frame_height"],
                     fullscreen=window_state["fullscreen"],
                 )
-                database.sync_window_layout(window.id, window_state["tabs"])
+                database.sync_window_layout(window.id, window_state["tabs"], allow_shrink=True)
 
         database.save_snapshot(context.id, "manual_save")
         saved_count += 1

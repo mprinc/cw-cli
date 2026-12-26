@@ -11,6 +11,7 @@ Database location: ~/.contextual-walker/cw.sqlite
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -20,6 +21,8 @@ from typing import Generator
 
 from cw.constants import DB_PATH, CW_HOME
 from cw.models import Context, IdMapping, Pane, StateLogEntry, Tab, Window
+
+logger = logging.getLogger("cw.db")
 
 
 # ─── Schema ────────────────────────────────────────────────────────
@@ -689,29 +692,31 @@ class CwDatabase:
 
     def sync_window_layout(
         self, window_id: str, tabs_data: list[dict],
+        *, allow_shrink: bool = False,
     ) -> None:
         """
         Replace all tabs and panes for a window with fresh data from iTerm.
 
-        This is an atomic operation — old layout is deleted and new one
-        written in a single transaction.
-
         @param window_id: CW UUID of the window to sync.
-        @param tabs_data: List of tab dicts, each containing:
-            - title: str
-            - tab_order: int
-            - is_selected: bool
-            - iterm_id: str (iTerm tab ID for mapping)
-            - panes: list of pane dicts with fields matching Pane dataclass
+        @param tabs_data: List of tab dicts.
+        @param allow_shrink: If False (default), refuse to reduce tab count.
+            Pass True only from commands that intentionally change layout
+            (move, close, save, open/restore).
         """
         if not tabs_data:
-            # NEVER delete existing tabs when incoming data is empty —
-            # this protects saved state from being wiped by a stale sync
-            # (e.g. iTerm restart, reconciliation with empty window).
             return
 
         now = _now()
         with self.transaction() as cursor:
+            existing_count = cursor.execute(
+                "SELECT COUNT(*) FROM tabs WHERE window_id = ?", (window_id,)
+            ).fetchone()[0]
+            if not allow_shrink and existing_count > len(tabs_data):
+                logger.warning(
+                    "sync_window_layout: BLOCKED shrink window %s from %d to %d tabs",
+                    window_id, existing_count, len(tabs_data),
+                )
+                return
             # Remove old tabs (panes cascade-deleted)
             cursor.execute("DELETE FROM tabs WHERE window_id = ?", (window_id,))
             for tab_data in tabs_data:
