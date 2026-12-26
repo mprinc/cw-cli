@@ -380,7 +380,7 @@ class CWMenuBarApp(rumps.App):
             status = ctx["status"]
             icon = {"OPEN": ICON_OPEN, "PARTIAL": ICON_PARTIAL, "CLOSED": ICON_CLOSED}.get(status, "?")
             ctx_item = rumps.MenuItem(
-                f"{icon} {ctx['name']}  ({ctx['open_windows']}/{ctx['total_windows']})",
+                f"{icon} {ctx['name']}  ({ctx['total_windows']})",
                 callback=None,
             )
 
