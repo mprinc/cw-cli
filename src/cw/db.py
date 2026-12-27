@@ -743,13 +743,9 @@ class CwDatabase:
                         (tab_id, window_id),
                     ).fetchone()
                     if conflict_row:
-                        if not conflict_row[1]:
-                            # Closed window — stale data, clean up
-                            cursor.execute("DELETE FROM tabs WHERE id = ? AND window_id = ?",
-                                           (tab_id, conflict_row[0]))
-                        else:
-                            # Open window — real conflict, generate new UUID instead
-                            tab_id = _new_id()
+                        # Tab UUID exists in another window — use new UUID
+                        # Never delete tabs from closed windows (they hold saved state)
+                        tab_id = _new_id()
 
                 cursor.execute(
                     """INSERT INTO tabs (id, window_id, title, tab_order, is_selected, updated_at)
@@ -789,12 +785,9 @@ class CwDatabase:
                             (pane_id,),
                         ).fetchone()
                         if conflict_row:
-                            if not conflict_row[2]:
-                                # Closed window — stale, clean up
-                                cursor.execute("DELETE FROM panes WHERE id = ?", (pane_id,))
-                            else:
-                                # Open window — real conflict, new UUID
-                                pane_id = _new_id()
+                            # Pane UUID exists in another window — use new UUID
+                            # Never delete panes from closed windows (they hold saved state)
+                            pane_id = _new_id()
 
                     cursor.execute(
                         """INSERT INTO panes
